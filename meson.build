@@ -19,7 +19,7 @@ xkb = dependency('xkbcommon')  # turns key codes into text for the launcher's se
 scanner = find_program('wayland-scanner')
 xdg_xml = '/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'
 layer_xml = '/usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml'
-if not fs.exists(layer_xml)  # Void ships no wlr-protocols package: the vendored copy (the shell binds v1)
+if not fs.exists(layer_xml)  # Void ships no wlr-protocols package: the vendored copy (v5; the shell binds v1)
   layer_xml = meson.project_source_root() / 'protocols/wlr-layer-shell-unstable-v1.xml'
 endif
 cursor_xml = '/usr/share/wayland-protocols/staging/cursor-shape/cursor-shape-v1.xml'
@@ -46,6 +46,11 @@ foreach xml : [xdg_xml, layer_xml, cursor_xml, tablet_xml, lock_xml, idle_xml, b
     command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 endforeach
 
+# The generated Wayland protocol code, compiled once and linked into every binary (was: recompiled per binary).
+wlproto = static_library('wlproto', generated)
+wlproto_dep = declare_dependency(link_with: wlproto)
+common_deps = [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb]
+
 wallpaper_egl_deps = [dependency('egl', version: '>=1.5', required: false), dependency('glesv2', required: false),
                       dependency('wayland-egl', required: false)]
 wallpaper_egl_sources = []
@@ -57,14 +62,14 @@ else
   wallpaper_egl_deps = []
 endif
 
-executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources,
+executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', wallpaper_egl_sources,
   cpp_args: wallpaper_egl_args + (udev.found() ? ['-DEND4PC_HAVE_UDEV'] : []),
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads, udev] + wallpaper_egl_deps,
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, udev] + wallpaper_egl_deps,
   install: false)
 
-executable('end4pC-settings', 'src/settings.cpp', generated,
+executable('end4pC-settings', 'src/settings.cpp',
   cpp_args: wallpaper_egl_args,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb],
+  dependencies: [wlproto_dep, common_deps],
   install: false)
 
 text_input_xml = '/usr/share/wayland-protocols/unstable/text-input/text-input-unstable-v3.xml'
@@ -75,24 +80,25 @@ text_input = [
     command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
 ]
 gio = dependency('gio-2.0')
-executable('end4pC-tools', 'src/tools.cpp', generated, text_input,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
+executable('end4pC-tools', 'src/tools.cpp', text_input,
+  dependencies: [wlproto_dep, common_deps, threads, gio],
   install: false)
 
-executable('end4pC-lock', 'src/lock.cpp', generated,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads],
+executable('end4pC-lock', 'src/lock.cpp',
+  dependencies: [wlproto_dep, common_deps, pam, threads],
   install: false)
 
 # Test build: unlocks itself after 16 seconds. Never installed or bound to a key.
-executable('end4pC-lock-debug', 'src/lock.cpp', generated,
+executable('end4pC-lock-debug', 'src/lock.cpp',
+  build_by_default: false,
   cpp_args: ['-DLOCK_DEBUG=16'],
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads],
+  dependencies: [wlproto_dep, common_deps, pam, threads],
   install: false)
 
 # The greetd login screen (src/greet.cpp): the lock screen's face on layer-shell surfaces of the
 # greet-session's host compositor. Authentication goes to greetd, never to PAM directly, so no pam dep.
-executable('end4pC-greet', 'src/greet.cpp', generated,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, xkb, threads],
+executable('end4pC-greet', 'src/greet.cpp',
+  dependencies: [wlproto_dep, wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, xkb, threads],
   install: false)
 
 # Where the desktop widgets are placed on screens of many sizes (src/deskplace.h): `meson test -C build`, or tests/desk/run.sh
@@ -128,11 +134,21 @@ test('identity', executable('identity-test', 'tests/identity/test_identity.cpp',
 # The login screen's users, sessions, host configs and greetd wire shapes (src/greetdata.h, src/greetproto.h)
 test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp', install: false, dependencies: threads))
 
+# The shared flat JSON reader (src/jsonmini.h): the escape round-trips the old per-binary copies got wrong.
+test('json', executable('json-test', 'tests/json/test_jsonmini.cpp', install: false))
+
+# Python script tests (they existed but only ran by hand: no meson entry)
+python3 = find_program('python3', required: false)
+if python3.found()
+  test('audio_devices', python3, args: files('tests/audio/test_audio_devices.py'), timeout: 60)
+  test('mangoconf', python3, args: files('tests/mangoconf/test_mangoconf.py'), timeout: 60)
+endif
+
 # Headless media integration: real shell code with a temporary fake playerctl.
 test('media', executable('media-test', 'tests/media/test_media.cpp',
-  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated,
+  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
   cpp_args: ['-O0', '-g0'],
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads],
+  dependencies: [wlproto_dep, common_deps, sdbus, threads],
   install: false))
 
 # The separate programs of the shell are optional (meson_options.txt): `apps` says which ones are built.
@@ -149,8 +165,8 @@ taglib = dependency('taglib', required: false)
 if 'play3r' in apps and pipewire.found() and avformat.found() and avcodec.found() and avutil.found() and swresample.found() and taglib.found()
   player_audio = [pipewire, avformat, avcodec, avutil, swresample, taglib, threads]
 
-  executable('end4pC-play3r', 'src/player/player.cpp', 'src/player/engine.cpp', 'src/player/mpris.cpp', generated,
-    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, player_audio],
+  executable('end4pC-play3r', 'src/player/player.cpp', 'src/player/engine.cpp', 'src/player/mpris.cpp',
+    dependencies: [wlproto_dep, common_deps, sdbus, player_audio],
     install: false)
 
   # The audio engine of Play3r without a sound card: `meson test -C build` (it plays a file of ~/Music through a fake output and skips without one)
@@ -164,8 +180,8 @@ endif
 
 if 'fil3s' in apps
   # Fil3s: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
-  executable('end4pC-fil3s', 'src/files/fil3s.cpp', generated,
-    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
+  executable('end4pC-fil3s', 'src/files/fil3s.cpp',
+    dependencies: [wlproto_dep, common_deps, threads, gio],
     install: false)
   test('files-git', executable('files-git-test', 'tests/files/test_git.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 
@@ -175,32 +191,32 @@ endif
 
 if 't3xt' in apps
   # T3xt: the text editor (src/editor/). Its own libraries are only the ones every window of the shell uses; the highlighter and the document are tested alone.
-  executable('end4pC-t3xt', 'src/editor/editor.cpp', generated,
-    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
+  executable('end4pC-t3xt', 'src/editor/editor.cpp',
+    dependencies: [wlproto_dep, common_deps, threads],
     install: false)
   test('editor', executable('editor-test', 'tests/editor/test_editor.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
 if 'imag3s' in apps
   # Imag3s: the image viewer with annotations (src/images/). The model of the edits (marks, undo, turn and mirror) is tested alone.
-  executable('end4pC-imag3s', 'src/images/images.cpp', generated,
-    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
+  executable('end4pC-imag3s', 'src/images/images.cpp',
+    dependencies: [wlproto_dep, common_deps, threads, gio],
     install: false)
   test('images', executable('images-test', 'tests/images/test_images.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
 if 'calculat3' in apps
   # Calculat3: the calculator (src/calc/). The maths (parser, functions, bases, number format) is in engine.h and is tested alone.
-  executable('end4pC-calculat3', 'src/calc/calculat3.cpp', generated,
-    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
+  executable('end4pC-calculat3', 'src/calc/calculat3.cpp',
+    dependencies: [wlproto_dep, common_deps, threads],
     install: false)
   test('calc', executable('calc-test', 'tests/calc/test_calc.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
 if 'part3d' in apps
   # Disk Manag3r: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
-  executable('end4pC-part3d', 'src/disks/part3d.cpp', generated,
-    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
+  executable('end4pC-part3d', 'src/disks/part3d.cpp',
+    dependencies: [wlproto_dep, common_deps, threads],
     install: false)
   # The program that runs as root to write an image to a drive (started with pkexec by Disk Manag3r); it checks the drive again by itself.
   executable('end4pC-part3d-write', 'src/disks/bootwrite.cpp', install: false)
@@ -210,8 +226,8 @@ endif
 # View3r: the document viewer (src/pdf/). poppler reads and draws the pages in a thread of its own; where the pages go (zoom, turn, fit) is tested alone.
 poppler_glib = dependency('poppler-glib', required: false)
 if 'view3r' in apps and poppler_glib.found()
-  executable('end4pC-view3r', 'src/pdf/view3r.cpp', generated,
-    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, poppler_glib],
+  executable('end4pC-view3r', 'src/pdf/view3r.cpp',
+    dependencies: [wlproto_dep, common_deps, threads, poppler_glib],
     install: false)
   test('pdf', executable('pdf-test', 'tests/pdf/test_pdf.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
@@ -219,8 +235,8 @@ endif
 # Vid3os: the video player (src/video/). libmpv decodes and renders in software into the shared-memory buffers; the controls are drawn over it.
 mpv_lib = dependency('mpv', required: false)
 if 'vid3os' in apps and mpv_lib.found()
-  executable('end4pC-vid3os', 'src/video/vid3os.cpp', generated,
-    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, mpv_lib],
+  executable('end4pC-vid3os', 'src/video/vid3os.cpp',
+    dependencies: [wlproto_dep, common_deps, threads, mpv_lib],
     install: false)
   test('video', executable('video-test', 'tests/video/test_video.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
@@ -229,12 +245,12 @@ if 'softwar3' in apps
   # Softwar3: the software store (src/software/). It asks flatpak, pacman and (when switched on) the AUR helper; the parsers of what they print are tested alone.
   software_jxl = dependency('libjxl', required: false)
   software_args = []
-  software_deps = [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads]
+  software_deps = [wlproto_dep, common_deps, threads]
   if software_jxl.found()
     software_args += ['-DSOFTWAR3_HAVE_JXL']
     software_deps += [software_jxl]
   endif
-  executable('end4pC-softwar3', 'src/software/softwar3.cpp', generated,
+  executable('end4pC-softwar3', 'src/software/softwar3.cpp',
     cpp_args: software_args, dependencies: software_deps, install: false)
   test('software', executable('software-test', 'tests/software/test_software.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif

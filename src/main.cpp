@@ -1,5 +1,6 @@
 #include <condition_variable>
 #include "icontheme.h"
+#include "jsonmini.h"
 #include <cairo/cairo.h>
 #include "i18n.h"
 #include <future>
@@ -238,7 +239,7 @@ void printUsage() {
         "  part3d                           the disk manager (a new window, floating in the middle; also makes bootable USB drives from an ISO)\n"
         "  view3r [file.pdf]                the PDF viewer (a new window, with the document open if given)\n"
         "  vid3os [video]                   the video player (a new window, playing the video if given)\n"
-        "  softwar3                         the software store: Flatpak, pacman and the AUR (a new window)\n"
+        "  softwar3                         the software store: Flatpak, pacman, XBPS and the AUR (a new window)\n"
         "  osd volume | osd brightness      show the on-screen display\n"
         "\n"
         "Desktop widgets:\n"
@@ -297,6 +298,8 @@ int runUpdate(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     mallopt(M_ARENA_MAX, 1);
+    mallopt(M_TRIM_THRESHOLD, 64 * 1024);
+    std::srand(static_cast<unsigned>(std::time(nullptr) ^ (getpid() << 16)));
     signal(SIGPIPE, SIG_IGN);
     if (argc > 1) {
         const std::string first = argv[1];
@@ -370,7 +373,7 @@ int main(int argc, char** argv) {
     updateClock(app);
     barModulesSync(app);
     updateBattery(app);
-    ccRunScript("night-apply");
+    ccNightApply();
     readPeripherals(app);
     loadColors(app);
     app.wallpaper = currentWallpaper();
@@ -403,6 +406,7 @@ int main(int argc, char** argv) {
     app.ready = true;
     if (wmKind() == Wm::Hyprland) ovRecoverGaps();  // (the shell may have ended with the overview open: its gaps go back)
     app.conflictCheckAt = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    notifsLoad(app);
     startNotifications(app);
     startPolkit(app);
     {  // the apps of Tools > Autostart: once per login, not each time the shell restarts (scripts/autostart.py waits for each app's window)
@@ -719,7 +723,7 @@ int main(int argc, char** argv) {
         if (app.trayDirty) timeoutMs = timeoutMs < 0 ? 300 : std::min(timeoutMs, 300);
         if (app.cc.open()) {
             ControlCenter& C = app.cc;
-            if (before >= C.nextPoll) { ccRunScript("status"); C.nextPoll = before + std::chrono::seconds(5); }
+            if (before >= C.nextPoll) { ccRunScript("status"); C.nextPoll = before + std::chrono::seconds(12); }
             ccReadStatus(app);
             ccRadioTick(app, before, timeoutMs);
             if (C.configured && ccSignature(app) != C.signature) drawControlCenter(app);
@@ -813,6 +817,7 @@ int main(int argc, char** argv) {
         fds[22].fd = app.amenu.job.fd;
         fds[26].fd = app.cap.windowFd;
         fds[27].fd = app.privacy.fd;
+        if (timeoutMs == 16 && app.refreshHz > 16) timeoutMs = std::max(1, 1000 / app.refreshHz);  // an animation tick: aim it at the panel's own rate (a flat 16 ms lands between vsyncs on a 120/144 Hz screen and judders)
         if (poll(fds, std::size(fds), timeoutMs) < 0 && errno != EINTR) {
             wl_display_cancel_read(app.display);
             break;
@@ -841,8 +846,9 @@ int main(int argc, char** argv) {
                 videoPauseSync(app, false);
                 timeZoneSync(app);
                 const bool clk = updateClock(app);
-                ccRunScript("night-apply");
+                ccNightApply();
                 if (clk || bat) drawAll(app);
+                if (audioFd < 0) { audioFd = startAudioWatcher(); fds[6].fd = audioFd; }  // (a pulse server that starts later is picked up within the minute; if it is still absent the EOF branch above closes the fd again at once)
             }
         }
         if (fds[2].revents & POLLIN) app.running = false;
@@ -1073,11 +1079,12 @@ int main(int argc, char** argv) {
                 if (changed) { syncCava(app); drawAll(app); if (app.ic.open()) drawIslandCard(app); if (app.cfg.dockMedia && app.dock.open() && app.dock.configured) dockMediaChanged(app); }
             }
         }
-        if (fds[6].revents & POLLIN) {
+        if (fds[6].revents & (POLLIN | POLLHUP | POLLERR)) {
             char junk[1024];
             std::string audioEvents;
             ssize_t got;
             while ((got = read(audioFd, junk, sizeof junk)) > 0) audioEvents.append(junk, static_cast<size_t>(got));
+            if (got == 0 || (got < 0 && errno != EAGAIN && errno != EINTR)) { close(audioFd); audioFd = -1; fds[6].fd = -1; }  // the watcher died (no PulseAudio/PipeWire-pulse server): at EOF poll returns at once, forever, and the loop would spin
             if (audioEventsChangeVolume(audioEvents) && readVolume(app)) { showOsd(app, OsdVolume); drawAll(app); }
             if (app.amenu.open()) {
                 drawAudioMenu(app);

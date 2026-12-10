@@ -93,6 +93,7 @@ bool updateResources(App& app) {
 }
 
 void islandLiveBattery(App& app, int pct, int what);
+std::string readPerfProfile();  // (05_icons_tray_quick.inc)
 
 bool updateBattery(App& app) {
     bool present = false, charging = false, plugged = false;
@@ -121,14 +122,26 @@ bool updateBattery(App& app) {
     plugged = plugged || charging;
     {
         static int level = 0;
-        if (!present || plugged || pct > app.cfg.batteryLow) level = 0;
-        else if (app.cfg.batteryNotify) {
-            const int want = pct <= app.cfg.batteryCritical ? 2 : 1;
-            if (want > level) {
-                level = want;
-                const std::string body = std::to_string(pct) + "% left" + (want == 2 ? ". Plug in the charger now." : ".");
-                if (islandActive(app)) islandLiveBattery(app, pct, want == 2 ? 3 : 2);
-                else runDetached({"notify-send", "-u", want == 2 ? "critical" : "normal", "-i", "battery-caution", "-a", "end4pC", want == 2 ? "Battery critical" : "Battery low", body.c_str()});
+        static std::string savedProfile;  // the power profile before batterySaver engaged, restored on charge
+        const auto setProfile = [](const std::string& p) {
+            if (!p.empty()) runDetached({"busctl", "--system", "set-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", "s", p.c_str()});
+        };
+        if (!present || plugged || pct > app.cfg.batteryLow) {
+            if (app.cfg.batterySaver && !savedProfile.empty()) { setProfile(savedProfile); savedProfile.clear(); }
+            level = 0;
+        } else {
+            if (app.cfg.batteryNotify) {
+                const int want = pct <= app.cfg.batteryCritical ? 2 : 1;
+                if (want > level) {
+                    level = want;
+                    const std::string body = std::to_string(pct) + "% left" + (want == 2 ? ". Plug in the charger now." : ".");
+                    if (islandActive(app)) islandLiveBattery(app, pct, want == 2 ? 3 : 2);
+                    else runDetached({"notify-send", "-u", want == 2 ? "critical" : "normal", "-i", "battery-caution", "-a", "end4pC", want == 2 ? "Battery critical" : "Battery low", body.c_str()});
+                }
+            }
+            if (app.cfg.batterySaver && savedProfile.empty()) {
+                const std::string cur = readPerfProfile();
+                if (!cur.empty() && cur != "power-saver") { savedProfile = cur; setProfile("power-saver"); }
             }
         }
     }

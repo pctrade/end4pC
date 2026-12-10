@@ -140,6 +140,7 @@ void collectWallpaperJobs(App& app) {
     if (g_collageDecoded.exchange(false))
         for (auto& b : app.bars)
             if (!b->animTo && !b->wpJob && collageForOutput(app, b->connector).on) drawWallpaper(*b, app);
+    std::map<std::tuple<std::string, std::string, int, int, double>, std::pair<cairo_surface_t*, cairo_surface_t*>> sharedSurfaces;
     for (auto& b : app.bars) {
         Bar& bar = *b;
         if (!bar.wpJob || bar.wpJob->pending.load() != 0) continue;
@@ -148,6 +149,17 @@ void collectWallpaperJobs(App& app) {
         if (job->serial != app.wpSerial || !job->from || !job->to) {
             if (job->serial == app.wpSerial) drawWallpaper(bar, app);
             continue;
+        }
+        {   // monitors showing the same transition at the same size share the decoded pictures instead of keeping a copy each
+            const auto key = std::make_tuple(job->fromPath, job->toPath, job->w, job->h, job->scale);
+            if (const auto seen = sharedSurfaces.find(key); seen != sharedSurfaces.end()) {
+                cairo_surface_destroy(job->from);
+                cairo_surface_destroy(job->to);
+                job->from = cairo_surface_reference(seen->second.first);
+                job->to = cairo_surface_reference(seen->second.second);
+            } else {
+                sharedSurfaces[key] = {job->from, job->to};  // borrowed: the earlier bar owns a reference throughout this pass
+            }
         }
         cancelWallpaperAnim(bar);
         bar.animFrom = job->from;
@@ -202,6 +214,22 @@ std::string wallpaperTransitionKind(const App& app) {
     return kWallpaperTransitions[1 + std::rand() % (n - 1)];
 }
 
+// At most two wallpaper decodes at once, however many monitors transition together: each holds full-screen pixbuf+cairo copies.
+struct WpDecodeGate {
+    std::mutex mutex;
+    std::condition_variable cv;
+    int active = 0;
+    void acquire() {
+        std::unique_lock<std::mutex> lock(mutex);
+        cv.wait(lock, [&] { return active < 2; });
+        active++;
+    }
+    void release() {
+        { std::lock_guard<std::mutex> lock(mutex); active--; }
+        cv.notify_all();
+    }
+} g_wpDecodeGate;
+
 void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, const std::string& toPath,
                               const CollageSpec& oldCollage, const CollageSpec& nowCollage, const std::string& kind) {
     if (!bar.wpSurface || bar.wpW == 0 || bar.wpH == 0) return;
@@ -229,8 +257,10 @@ void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, c
     for (int which = 0; which < 2; which++)
         std::thread([job, which] {
             const bool isOld = which == 0;
+            g_wpDecodeGate.acquire();
             cairo_surface_t* surf = renderWallpaperSurface(isOld ? job->fromPath : job->toPath, job->w, job->h, job->scale, job->bgR, job->bgG, job->bgB,
                                                            job->cwp, isOld ? job->fromCollage : job->toCollage);
+            g_wpDecodeGate.release();
             (isOld ? job->from : job->to) = surf;
             job->pending--;
             (void)!write(g_wpWakeWrite, "x", 1);
@@ -305,6 +335,7 @@ void attachBarScale(App& app, hidpi::SurfaceScale& s, wl_surface* surface) {
 }
 
 void destroyBar(Bar& bar) {
+    bar.rendering.clear();
     if (bar.app->dmenu.open() && bar.app->dmenu.connector == bar.connector) closeDesktopMenu(*bar.app);
     for (auto& st : bar.strips) destroyStrip(st);
     for (auto& st : bar.rounds) destroyStrip(st);
@@ -641,6 +672,7 @@ void applyFrame(Bar& bar) {
     struct Edge { uint32_t anchor; bool horizontal; };
     const Edge edges[4] = {{T | L | R, true}, {B | L | R, true}, {L | T | B, false}, {R | T | B, false}};
 
+    bar.rendering.clear();
     if (bar.layerSurface) { zwlr_layer_surface_v1_destroy(bar.layerSurface); bar.layerSurface = nullptr; }
     releaseBlurSurface(bar.blur);
     hidpi::detach(bar.scale);
@@ -868,7 +900,7 @@ void applyConfig(App& app) {
         if (now != lastIcons) {
             const bool first = lastIcons == "?";
             lastIcons = now;
-            if (!first) deskRedrawAll(app);
+            if (!first) { clearGlobalIconMasks(); deskRedrawAll(app); }
         }
     }
     dockApply(app);

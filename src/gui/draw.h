@@ -1,6 +1,7 @@
 // The small drawing helpers of the separate windows (Play3r, Fil3s) (the same look and the same files as the other windows of the shell: colors.json, the shell font,
 // the Solar or Material icons, the shapes of assets/shapes.txt). Included once by a program, inside its anonymous namespace.
 #pragma once
+#include "../jsonmini.h"
 
 struct Color { double r = 0, g = 0, b = 0; };
 struct Rect {
@@ -42,21 +43,7 @@ std::string configPath() {
     return access(now.c_str(), F_OK) == 0 ? now : projectDir() + "/assets/default-config.json";
 }
 bool jsonValue(const std::string& text, const std::string& key, std::string& out) {
-    const size_t k = text.find("\"" + key + "\"");
-    const size_t colon = k == std::string::npos ? k : text.find(':', k);
-    if (colon == std::string::npos) return false;
-    size_t i = colon + 1;
-    while (i < text.size() && (text[i] == ' ' || text[i] == '\n')) i++;
-    if (i < text.size() && text[i] == '"') {
-        const size_t e = text.find('"', i + 1);
-        if (e == std::string::npos) return false;
-        out = text.substr(i + 1, e - i - 1);
-        return true;
-    }
-    size_t e = i;
-    while (e < text.size() && (std::isdigit(static_cast<unsigned char>(text[e])) || text[e] == '-')) e++;
-    out = text.substr(i, e - i);
-    return true;
+    return jsonmini::field(text, key.c_str(), out);
 }
 
 std::map<std::string, Color> g_colors;
@@ -238,6 +225,7 @@ cairo_surface_t* imageFromBytes(const unsigned char* data, size_t size) {
     const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), nch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
     const guchar* px = gdk_pixbuf_get_pixels(pb);
     cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    if (!img || cairo_surface_status(img) != CAIRO_STATUS_SUCCESS || !cairo_image_surface_get_data(img)) { cairo_surface_destroy(img); g_object_unref(loader); return nullptr; }
     unsigned char* dst = cairo_image_surface_get_data(img);
     const int drs = cairo_image_surface_get_stride(img);
     for (int y = 0; y < ph; y++)

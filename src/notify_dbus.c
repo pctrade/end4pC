@@ -68,7 +68,7 @@ static int read_hints(sd_bus_message* m, NotifyRequest* req) {
             sd_bus_message_read_array(m, 'y', &data, &len);
             sd_bus_message_exit_container(m);
             sd_bus_message_exit_container(m);
-            if (bits == 8 && data && w > 0 && h > 0 && rs > 0 && (ch == 3 || ch == 4) && len >= (size_t)rs * (size_t)(h - 1) + (size_t)w * (size_t)ch) {
+            if (bits == 8 && data && w > 0 && h > 0 && w <= 4096 && h <= 4096 && rs >= w * ch && (ch == 3 || ch == 4) && len >= (size_t)rs * (size_t)(h - 1) + (size_t)w * (size_t)ch) {
                 req->hasImage = 1;
                 req->imgW = w;
                 req->imgH = h;

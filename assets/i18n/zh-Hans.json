@@ -2396,6 +2396,7 @@
  "That name is not valid": "名称无效",
  "That package name is not valid": "软件包名称无效",
  "That password does not open it": "该密码无法打开此文件",
+ "That picture has an unusable id.": "That picture has an unusable id.",
  "That time has already passed.": "该时间已过。",
  "The app opens on that workspace without taking you there.": "应用在该工作区打开，但不会切换过去。",
  "The apps open now, each with its workspace. Choose the ones to add to the list.": "当前打开的应用，每个都显示其工作区。选择要添加到列表的应用。",

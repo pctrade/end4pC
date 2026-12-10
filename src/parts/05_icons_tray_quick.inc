@@ -49,8 +49,14 @@ std::vector<std::string> iconCandidates(const std::string& name, bool filled) {
 // An icon of `size` logical px rendered with `px` real pixels (px > size on a fractionally scaled surface, src/hidpi.h). The mask
 // carries the ratio as its device scale, so it still paints `size` px wide in logical units, one mask pixel per buffer pixel.
 static cairo_user_data_key_t kPanelIcons;
+IconMaskCache g_iconMaskCache;  // process-wide icon masks (bounded below; cleared when the icon style changes)
+void clearGlobalIconMasks() {
+    for (auto& [key, surf] : g_iconMaskCache)
+        if (surf) cairo_surface_destroy(surf);
+    g_iconMaskCache.clear();
+}
 cairo_surface_t* iconMaskPx(const std::string& name, bool filled, int size, int px, IconMaskCache* panel = nullptr) {
-    static IconMaskCache cache;
+    IconMaskCache& cache = g_iconMaskCache;
     const std::string key = name + (filled ? "|f|" : "|" + g_iconStyle + "|") + std::to_string(size) + (px != size ? "@" + std::to_string(px) : "") + (matsym::enabled() ? "|m" : "");
     if (auto it = cache.find(key); it != cache.end()) return it->second;
 
@@ -75,6 +81,13 @@ cairo_surface_t* iconMaskPx(const std::string& name, bool filled, int size, int 
     if (!mask) std::fprintf(stderr, "icon not found: %s\n", name.c_str());
     else if (px != size) cairo_surface_set_device_scale(mask, double(px) / size, double(px) / size);
     (panel ? *panel : cache)[key] = mask;
+    if (!panel) {  // the global cache must not grow for weeks by one entry per size/scale/style ever seen
+        while (cache.size() > 512) {
+            auto it = cache.begin();
+            if (it->second) cairo_surface_destroy(it->second);
+            cache.erase(it);
+        }
+    }
     return mask;
 }
 cairo_surface_t* iconMask(const std::string& name, bool filled, int size) { return iconMaskPx(name, filled, size, size); }
@@ -168,26 +181,28 @@ cairo_surface_t* trayMakeSurface(const TrayIcon& t) {
             drawn = true;
         }
     }
-    if (!drawn && t.pw > 0 && t.ph > 0 && t.px.size() >= static_cast<size_t>(t.pw) * t.ph * 4) {
+    if (!drawn && t.pw > 0 && t.ph > 0 && t.pw <= 4096 && t.ph <= 4096 && t.px.size() >= static_cast<size_t>(t.pw) * t.ph * 4) {
         cairo_surface_t* src = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, t.pw, t.ph);
-        unsigned char* d = cairo_image_surface_get_data(src);
-        const int stride = cairo_image_surface_get_stride(src);
-        for (int y = 0; y < t.ph; y++)
-            for (int x = 0; x < t.pw; x++) {
-                const unsigned char* q = &t.px[(static_cast<size_t>(y) * t.pw + x) * 4];
-                const unsigned a = q[0];
-                uint32_t* px = reinterpret_cast<uint32_t*>(d + y * stride) + x;
-                *px = (a << 24) | (((q[1] * a + 127) / 255) << 16) | (((q[2] * a + 127) / 255) << 8) | ((q[3] * a + 127) / 255);
-            }
-        cairo_surface_mark_dirty(src);
-        const double sc = std::min(double(P) / t.pw, double(P) / t.ph);
-        cairo_translate(cr, (P - t.pw * sc) / 2.0, (P - t.ph * sc) / 2.0);
-        cairo_scale(cr, sc, sc);
-        cairo_set_source_surface(cr, src, 0, 0);
-        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
-        cairo_paint(cr);
+        if (surfOk(src)) {
+            unsigned char* d = cairo_image_surface_get_data(src);
+            const int stride = cairo_image_surface_get_stride(src);
+            for (int y = 0; y < t.ph; y++)
+                for (int x = 0; x < t.pw; x++) {
+                    const unsigned char* q = &t.px[(static_cast<size_t>(y) * t.pw + x) * 4];
+                    const unsigned a = q[0];
+                    uint32_t* px = reinterpret_cast<uint32_t*>(d + y * stride) + x;
+                    *px = (a << 24) | (((q[1] * a + 127) / 255) << 16) | (((q[2] * a + 127) / 255) << 8) | ((q[3] * a + 127) / 255);
+                }
+            cairo_surface_mark_dirty(src);
+            const double sc = std::min(double(P) / t.pw, double(P) / t.ph);
+            cairo_translate(cr, (P - t.pw * sc) / 2.0, (P - t.ph * sc) / 2.0);
+            cairo_scale(cr, sc, sc);
+            cairo_set_source_surface(cr, src, 0, 0);
+            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+            cairo_paint(cr);
+            drawn = true;
+        }
         cairo_surface_destroy(src);
-        drawn = true;
     }
     if (!drawn) {
         cairo_arc(cr, P / 2.0, P / 2.0, P / 2.0 - 1, 0, 2 * M_PI);
@@ -242,7 +257,7 @@ void refreshTray(App& app) {
                         const void* data = nullptr;
                         size_t len = 0;
                         sd_bus_message_read_array(rep, 'y', &data, &len);
-                        if (w > 0 && h > 0 && len >= static_cast<size_t>(w) * h * 4 && w * h > t.pw * t.ph) {
+                        if (w > 0 && h > 0 && w <= 1024 && h <= 1024 && len >= static_cast<size_t>(w) * h * 4 && w * h > t.pw * t.ph) {
                             t.pw = w; t.ph = h;
                             t.px.assign(static_cast<const unsigned char*>(data), static_cast<const unsigned char*>(data) + static_cast<size_t>(w) * h * 4);
                         }
@@ -257,6 +272,7 @@ void refreshTray(App& app) {
         sd_bus_message_unref(rep);
         if (t.status == "Passive") continue;
         t.surf = trayMakeSurface(t);
+        t.px.clear(); t.px.shrink_to_fit();  // rasterised into surf; the raw pixmap (up to 256 KB/item) is not needed again
         app.tray.push_back(std::move(t));
     }
     if (app.tray.empty()) app.trayOpen = false;

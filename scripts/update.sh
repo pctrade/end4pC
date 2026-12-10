@@ -40,6 +40,7 @@ command -v ninja >/dev/null || die "ninja is needed (the installer sets it up)"
 
 if [ "$BACK" = 1 ]; then
     [ -f "$ROLLBACK/commit" ] || die "there is no previous version to go back to"
+    [ -z "$(git status --porcelain --untracked-files=no)" ] || die "you have uncommitted changes here: commit or stash them first (rollback would erase them)"
     git reset --hard "$(cat "$ROLLBACK/commit")" >/dev/null
     restore_bins
     say "went back to $(version)"
@@ -99,7 +100,7 @@ git merge --ff-only --quiet "$TARGET" || { [ "$STASHED" = 1 ] && git stash pop -
 
 say "building"
 cd "$PROJECT"
-if ! { [ -d "$BUILD" ] || meson setup "$BUILD"; } || ! ninja -C "$BUILD"; then
+if ! { if [ -d "$BUILD" ]; then meson setup --reconfigure "$BUILD" -Dbuildtype=release -Db_lto=true >/dev/null; else meson setup "$BUILD" -Dbuildtype=release -Db_lto=true; fi; } || ! ninja -C "$BUILD"; then
     echo "${R}the build failed:${N} going back to the previous version" >&2
     git reset --hard "$PREV" >/dev/null
     [ "$STASHED" = 1 ] && git stash pop --quiet

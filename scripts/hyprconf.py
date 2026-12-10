@@ -105,7 +105,7 @@ def lua_value(key, value):
         return str(float(value))
     except ValueError:
         pass
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r") + '"'
 
 
 def parts_of(key):
@@ -253,6 +253,7 @@ def mon_lua(fields):
             continue
         v = str(fields[key])
         if key in MON_STRING:
+            v = v.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
             parts.append('%s = "%s"' % (key, v))
         elif key in MON_BOOL:
             parts.append("%s = %s" % (key, "true" if v in ("1", "true", "True") else "false"))
@@ -262,7 +263,14 @@ def mon_lua(fields):
 
 
 def mon_write(mons):
-    write_atomic(MONITORS, "".join(mon_lua(f) + "\n" for f in mons.values()))
+    keep = []
+    try:
+        with open(MONITORS) as fh:
+            keep = [ln for ln in fh.read().splitlines() if not ln.strip().startswith("hl.monitor(")]
+    except OSError:
+        pass
+    body = "".join(ln + "\n" for ln in keep) + "".join(mon_lua(f) + "\n" for f in mons.values())
+    write_atomic(MONITORS, body)
 
 
 def hypr_monitors():

@@ -45,6 +45,7 @@ void loadSettings() {
     while (std::getline(f, line)) {
         if (line.rfind("flatpak=", 0) == 0) g.useFlatpak = line != "flatpak=0";
         else if (line.rfind("pacman=", 0) == 0) g.usePacman = line != "pacman=0";
+        else if (line.rfind("xbps=", 0) == 0) g.useXbps = line != "xbps=0";
         else if (line.rfind("aur=", 0) == 0) g.useAur = line == "aur=1";
         else if (line.rfind("showFeatured=", 0) == 0) g.showFeatured = line != "showFeatured=0";
         else if (line == "aurHelper=yay") g.aurHelperPreference = "yay";
@@ -56,7 +57,7 @@ void saveSettings() {
     std::error_code ec;
     fs::create_directories(dataDir(), ec);
     std::ofstream f(settingsPath(), std::ios::trunc);
-    f << "flatpak=" << (g.useFlatpak ? 1 : 0) << "\npacman=" << (g.usePacman ? 1 : 0)
+    f << "flatpak=" << (g.useFlatpak ? 1 : 0) << "\npacman=" << (g.usePacman ? 1 : 0) << "\nxbps=" << (g.useXbps ? 1 : 0)
       << "\naur=" << (g.useAur ? 1 : 0) << "\naurHelper=" << g.aurHelperPreference
       << "\nshowFeatured=" << (g.showFeatured ? 1 : 0) << '\n';
 }
@@ -148,6 +149,42 @@ void loadPacman() {
     }).detach();
 }
 
+void loadXbps() {
+    if (!g.haveXbps || !g.useXbps || g.loadingXbps) return;
+    g.loadingXbps = true;
+    std::thread([] {
+        bool ok = false;
+        auto all = sw::parseXbpsInstalled(runCapture({"env", "LC_ALL=C", "xbps-query", "-l"}, 30000, ok));
+        std::set<std::string> manual;
+        for (const std::string& l : sw::lines(runCapture({"env", "LC_ALL=C", "xbps-query", "-m"}, 15000, ok))) {
+            std::istringstream in(l);
+            std::string pkgver, name, version;
+            if ((in >> pkgver) && sw::xbpsNameVersion(pkgver, name, version)) manual.insert(name);
+        }
+        std::map<std::string, const Pkg*> byName;
+        std::vector<Pkg> installed;
+        for (const Pkg& p : all) { byName[p.id] = &p; if (manual.empty() || manual.count(p.id)) installed.push_back(p); }
+        // updates against a freshly fetched index (in memory only); fall back to the cached one when offline
+        auto updates = sw::parseXbpsUpdates(runCapture({"xbps-install", "-Mun"}, 120000, ok));
+        if (!ok && updates.empty()) updates = sw::parseXbpsUpdates(runCapture({"xbps-install", "-un"}, 120000, ok));
+        for (Pkg& p : updates) {
+            if (const auto it = byName.find(p.id); it != byName.end()) {
+                if (p.version.empty()) p.version = it->second->version;
+                p.summary = it->second->summary;
+                if (p.origin.empty()) p.origin = it->second->origin;
+            }
+        }
+        post([installed = std::move(installed), updates = std::move(updates)]() mutable {
+            g.xbpsInstalled = std::move(installed);
+            g.updXbps = std::move(updates);
+            g.loadingXbps = false;
+            g.loadedXbps = true;
+            rebuildIndex();
+            g.dirty = true;
+        });
+    }).detach();
+}
+
 void loadAur() {
     if (g.aurHelper.empty() || !g.useAur || g.loadingAur) return;
     g.loadingAur = true;
@@ -214,10 +251,11 @@ std::string urlEncode(const std::string& s) {
 void loadDiscoverCatalog(Source source) {
     if (!sourceOn(source)) return;
     const bool pacman = source == Source::Pacman;
-    bool& loading = pacman ? g.loadingPacmanCatalog : g.loadingAurCatalog;
+    const bool xbps = source == Source::Xbps;
+    bool& loading = pacman ? g.loadingPacmanCatalog : xbps ? g.loadingXbpsCatalog : g.loadingAurCatalog;
     if (loading) return;
     loading = true;
-    std::thread([source, pacman] {
+    std::thread([source, pacman, xbps] {
         std::set<std::string> ids;
         for (const Category& category : categories()) {
             const auto& names = categoryIds(category, source);
@@ -236,6 +274,16 @@ void loadDiscoverCatalog(Source source) {
             pattern += ")$";
             packages = sw::parsePacmanSearch(runCapture({"env", "LC_ALL=C", "pacman", "-Ss", "--", pattern}, 20000, ok));
             std::erase_if(packages, [&](const Pkg& p) { return !ids.count(p.id); });
+        } else if (xbps) {
+            // one regex search over the local repository index; keep only exact names
+            std::string pattern = "^(";
+            for (const std::string& id : ids) {
+                if (pattern.size() > 2) pattern += '|';
+                pattern += regexEscape(id);
+            }
+            pattern += ")-";
+            packages = sw::parseXbpsSearch(runCapture({"env", "LC_ALL=C", "xbps-query", "-R", "--regex", "-s", pattern}, 20000, ok));
+            std::erase_if(packages, [&](const Pkg& p) { return !ids.count(p.id); });
         } else {
             std::string url = "https://aur.archlinux.org/rpc/v5/info?";
             for (const std::string& id : ids) {
@@ -246,10 +294,10 @@ void loadDiscoverCatalog(Source source) {
             if (ok) packages = sw::parseAurJson(out);
         }
 
-        post([source, pacman, ok, packages = std::move(packages)]() mutable {
-            auto& catalog = pacman ? g.pacmanCatalog : g.aurCatalog;
+        post([source, pacman, xbps, ok, packages = std::move(packages)]() mutable {
+            auto& catalog = pacman ? g.pacmanCatalog : xbps ? g.xbpsCatalog : g.aurCatalog;
             if (sourceOn(source) && (ok || !packages.empty())) catalog = std::move(packages);
-            (pacman ? g.loadingPacmanCatalog : g.loadingAurCatalog) = false;
+            (pacman ? g.loadingPacmanCatalog : xbps ? g.loadingXbpsCatalog : g.loadingAurCatalog) = false;
             g.dirty = true;
         });
     }).detach();
@@ -258,8 +306,10 @@ void loadDiscoverCatalog(Source source) {
 void loadAll() {
     loadFlatpak();
     loadPacman();
+    loadXbps();
     loadAur();
     loadDiscoverCatalog(Source::Pacman);
+    loadDiscoverCatalog(Source::Xbps);
     loadDiscoverCatalog(Source::Aur);
 }
 
@@ -269,8 +319,9 @@ void startSearch() {
     const uint64_t serial = ++g.searchSerial;
     g.searchPacman.clear();
     g.searchAur.clear();
+    g.searchXbps.clear();
     g.searchedQuery = q;
-    if (q.size() < 2) { g.searchingPacman = g.searchingAur = false; g.dirty = true; return; }
+    if (q.size() < 2) { g.searchingPacman = g.searchingAur = g.searchingXbps = false; g.dirty = true; return; }
     if (g.usePacman && g.havePacman) {
         g.searchingPacman = true;
         std::thread([q, serial] {
@@ -305,6 +356,23 @@ void startSearch() {
             });
         }).detach();
     } else g.searchingAur = false;
+    if (g.useXbps && g.haveXbps) {
+        g.searchingXbps = true;
+        std::thread([q, serial] {
+            std::istringstream in(q);
+            std::string word;
+            in >> word;  // (xbps-search takes one pattern; the rest is matched in the GUI)
+            bool ok = false;
+            std::vector<Pkg> found = sw::parseXbpsSearch(runCapture({"env", "LC_ALL=C", "xbps-query", "-R", "-s", word}, 20000, ok));
+            if (found.size() > 70) found.resize(70);
+            post([found = std::move(found), serial]() mutable {
+                if (serial != g.searchSerial) return;
+                g.searchXbps = std::move(found);
+                g.searchingXbps = false;
+                g.dirty = true;
+            });
+        }).detach();
+    } else g.searchingXbps = false;
     g.dirty = true;
 }
 void queryChanged() {
@@ -340,6 +408,29 @@ void openDetail(const Pkg& p) {
             auto local = sw::parsePacmanInfo(runCapture({"env", "LC_ALL=C", "pacman", "-Qni", "--", p.id}, 12000, ok), true);
             const std::string target = sw::validRemote(p.origin) ? p.origin + "/" + p.id : p.id;
             auto remote = sw::parsePacmanInfo(runCapture({"env", "LC_ALL=C", "pacman", "-Si", "--", target}, 12000, ok), false);
+            post([local = std::move(local), remote = std::move(remote), serial] {
+                if (!g.detailOpen || serial != g.detailSerial) return;
+                if (!remote.empty()) g.detail = remote.front();
+                else if (!local.empty()) g.detail = local.front();
+                g.detail.installed = !local.empty();
+                if (!local.empty()) {
+                    g.detailInstalledVersion = local.front().version;
+                    g.detail.installedSize = local.front().installedSize;
+                }
+                g.detailLoading = false;
+                g.dirty = true;
+            });
+        }).detach();
+        g.dirty = true;
+        return;
+    }
+    if (p.src == Source::Xbps) {
+        if (!sw::validPackageName(p.id)) return;
+        g.detailLoading = true;
+        std::thread([p, serial] {
+            bool ok = false;
+            auto local = sw::parseXbpsInfo(runCapture({"env", "LC_ALL=C", "xbps-query", "-S", p.id}, 12000, ok), true);
+            auto remote = sw::parseXbpsInfo(runCapture({"env", "LC_ALL=C", "xbps-query", "-R", "-S", p.id}, 12000, ok), false);
             post([local = std::move(local), remote = std::move(remote), serial] {
                 if (!g.detailOpen || serial != g.detailSerial) return;
                 if (!remote.empty()) g.detail = remote.front();
@@ -441,6 +532,12 @@ std::vector<std::string> jobArgv(const Job& j) {
         return {};
     }
     if (!sw::validPackageName(p.id)) return {};
+    if (p.src == Source::Xbps) {
+        if (j.kind == "install") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", p.id};
+        if (j.kind == "update") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-u", p.id};
+        if (j.kind == "remove") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-remove", "-R", p.id};
+        return {};
+    }
     if (j.kind == "install" && p.src == Source::Pacman) {
         const std::string target = sw::validRemote(p.origin) ? p.origin + "/" + p.id : p.id;
         return {"pkexec", "--disable-internal-agent", "/usr/bin/pacman", "-S", "--needed", "--color", "never", "--", target};
@@ -609,6 +706,8 @@ void updateAll(bool withAur = false) {
         commands.push_back(std::move(command));
     } else if (sourceOn(Source::Pacman)) {
         commands.push_back({"pkexec", "--disable-internal-agent", "/usr/bin/pacman", "-Syu", "--color", "never"});
+    } else if (sourceOn(Source::Xbps)) {
+        commands.push_back({"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-S", "-u"});
     }
     if (sourceOn(Source::Flatpak)) commands.push_back({"flatpak", "update"});
     startTransaction(i18n::tr("Update the system"), std::move(commands));
@@ -845,6 +944,7 @@ void onClick(uint32_t button) {
             if (arg == 0 && g.haveFlatpak) { g.useFlatpak = !g.useFlatpak; if (g.useFlatpak) loadFlatpak(); else { g.catalog.clear(); g.flatpakInstalled.clear(); g.updFlatpak.clear(); } }
             else if (arg == 1 && g.havePacman) { g.usePacman = !g.usePacman; if (g.usePacman) { loadPacman(); loadDiscoverCatalog(Source::Pacman); } else { g.pacmanInstalled.clear(); g.updPacman.clear(); } }
             else if (arg == 2 && !g.aurHelper.empty()) { g.useAur = !g.useAur; if (g.useAur) { loadAur(); loadDiscoverCatalog(Source::Aur); } else { g.aurInstalled.clear(); g.updAur.clear(); } }
+            else if (arg == 4 && g.haveXbps) { g.useXbps = !g.useXbps; if (g.useXbps) { loadXbps(); loadDiscoverCatalog(Source::Xbps); } else { g.xbpsInstalled.clear(); g.updXbps.clear(); } }
             rebuildIndex();
             saveSettings();
             if (!g.query.empty()) startSearch();
@@ -1032,7 +1132,7 @@ void tick() {
     }
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
     if (g.band.step()) g.dirty = true;
-    if (!g.toast.empty() || g.jobRunning || g.loadingFlatpak || g.loadingPacman || g.searchingPacman || g.searchingAur || g.queryPending || g.detailLoading || g.pkgbuildLoading) g.dirty = true;
+    if (!g.toast.empty() || g.jobRunning || g.loadingFlatpak || g.loadingPacman || g.loadingXbps || g.searchingPacman || g.searchingAur || g.searchingXbps || g.queryPending || g.detailLoading || g.pkgbuildLoading) g.dirty = true;
     {  // the caret blinks
         static bool lastOn = true;
         const bool on = std::chrono::duration_cast<std::chrono::milliseconds>(now - g.start).count() / 530 % 2 == 0;
@@ -1042,7 +1142,7 @@ void tick() {
 
 int pollTimeout() {
     if (g.slide.active) g.dirty = true;  // the change of page moves every frame
-    int t = g.jobRunning || g.loadingFlatpak || g.loadingPacman || g.searchingPacman || g.searchingAur || g.detailLoading || g.pkgbuildLoading ? 40 : g.band.busy() || g.slide.active ? 16 : 260;
+    int t = g.jobRunning || g.loadingFlatpak || g.loadingPacman || g.loadingXbps || g.searchingPacman || g.searchingAur || g.searchingXbps || g.detailLoading || g.pkgbuildLoading ? 40 : g.band.busy() || g.slide.active ? 16 : 260;
     if (g.repeatKey) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - Clock::now()).count();
         t = std::min<int>(t, static_cast<int>(std::max<long long>(1, left)));
@@ -1086,6 +1186,7 @@ int run() {
     loadSettings();
     g.haveFlatpak = haveTool("flatpak");
     g.havePacman = haveTool("pacman");
+    g.haveXbps = haveTool("xbps-query") && haveTool("xbps-install");
     g.haveYay = haveTool("yay");
     g.haveParu = haveTool("paru");
     resolveAurHelper();

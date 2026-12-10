@@ -661,6 +661,7 @@ cairo_surface_t* surfaceFromPixbuf(GdkPixbuf* pb) {
     const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), nch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
     const guchar* px = gdk_pixbuf_get_pixels(pb);
     cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    if (!img || cairo_surface_status(img) != CAIRO_STATUS_SUCCESS || !cairo_image_surface_get_data(img)) { cairo_surface_destroy(img); return nullptr; }
     unsigned char* dst = cairo_image_surface_get_data(img);
     const int drs = cairo_image_surface_get_stride(img);
     for (int y = 0; y < ph; y++)
@@ -875,6 +876,7 @@ bool moveAny(const fs::path& from, const fs::path& to, std::string& error) {
     if (renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0) return true;
     std::error_code ec(errno, std::generic_category());
     if (ec != std::errc::cross_device_link) { error = ec.message(); return false; }
+    if (fs::exists(fs::symlink_status(to, ec))) { error = "the destination appeared while moving"; return false; }
     if (!copyAny(from, to, error)) return false;
     fs::remove_all(from, ec);
     if (ec) { error = ec.message(); return false; }
@@ -939,7 +941,10 @@ double probeDuration(const std::string& path) {
     }
     close(out[1]);
     char buf[64] = {0};
-    const ssize_t n = read(out[0], buf, sizeof buf - 1);
+    ssize_t n = 0;  // a crafted media file must not hang the single file-op worker forever
+    pollfd pfd{out[0], POLLIN, 0};
+    if (poll(&pfd, 1, 3000) > 0) n = read(out[0], buf, sizeof buf - 1);
+    else kill(pid, SIGKILL);
     close(out[0]);
     int status;
     waitpid(pid, &status, 0);

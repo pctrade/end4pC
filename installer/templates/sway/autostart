@@ -25,8 +25,8 @@ exec {
     # Title bars: a glyph per app in the shell's colours (scripts/title-glyphs; one instance, ends with sway)
     $sway/title-glyphs
 
-    # The shell: bar, launcher, notifications, widgets, wallpaper, dock, polkit, OSD... (`end4pC run` does nothing when it is already running)
-    env QT_QPA_PLATFORM='wayland;xcb' QT_QPA_PLATFORMTHEME=kde XDG_MENU_PREFIX=plasma- ELECTRON_OZONE_PLATFORM_HINT=auto $end4pc run
+    # The shell: bar, launcher, notifications, widgets, wallpaper, dock, polkit, OSD... (under its watchdog, which restarts it after a crash)
+    env QT_QPA_PLATFORM='wayland;xcb' QT_QPA_PLATFORMTHEME=kde XDG_MENU_PREFIX=plasma- ELECTRON_OZONE_PLATFORM_HINT=auto $HOME/.config/end4pC/scripts/watchdog.sh
 }
 
 # vim:set ft=conf:

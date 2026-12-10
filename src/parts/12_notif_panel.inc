@@ -459,6 +459,7 @@ void deleteNotif(App& app, uint32_t id) {
             if (!it->closedSent && app.bus) notifyd_emit_closed(app.bus, id, 2);
             if (it->image) cairo_surface_destroy(it->image);
             app.notifs.erase(it);
+            notifsSave(app);
             break;
         }
 }

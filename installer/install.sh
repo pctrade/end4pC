@@ -726,10 +726,10 @@ fi
 if [ "$DO_BUILD" = 1 ]; then
     section "Build (meson + ninja)"
     APPS_OPT=(); [ -f "$HERE/packages/shell-apps.txt" ] && APPS_OPT=("-Dapps=$MESON_APPS")  # (without the list the build keeps its default: every program)
-    if [ "$DRY" = 1 ]; then echo "    [dry-run] meson setup build ${APPS_OPT[*]:-} && ninja -C build"
+    if [ "$DRY" = 1 ]; then echo "    [dry-run] meson setup build -Dbuildtype=release -Db_lto=true ${APPS_OPT[*]:-} && ninja -C build"
     else
         cd "$PROJECT"
-        if [ -d build ]; then meson setup --reconfigure build "${APPS_OPT[@]}" >/dev/null; else meson setup build "${APPS_OPT[@]}" >/dev/null; fi
+        if [ -d build ]; then meson setup --reconfigure build -Dbuildtype=release -Db_lto=true "${APPS_OPT[@]}" >/dev/null; else meson setup build -Dbuildtype=release -Db_lto=true "${APPS_OPT[@]}" >/dev/null; fi
         ninja -C build
         [ -x build/end4pC ] || die "the build did not produce build/end4pC"
         # A program is built only when it was picked and its libraries are there (Play3r needs ffmpeg, taglib and the PipeWire headers; View3r poppler;

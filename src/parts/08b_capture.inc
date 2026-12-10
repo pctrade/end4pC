@@ -717,12 +717,18 @@ void captureFinish(App& app, bool save) {
         const std::time_t now = std::time(nullptr);
         std::tm tm{};
         localtime_r(&now, &tm);
-        std::strftime(stamp, sizeof stamp, "Screenshot_%Y-%m-%d_%H.%M.%S.png", &tm);
-        file = dir + "/" + stamp;
+        std::strftime(stamp, sizeof stamp, "Screenshot_%Y-%m-%d_%H.%M.%S", &tm);
+        file = dir + "/" + stamp + ".png";
+        for (int i = 2; std::filesystem::exists(file); i++) file = dir + "/" + stamp + "_" + std::to_string(i) + ".png";  // two shots in one second must not overwrite each other
         saved = true;
     }
     const bool ok = capWrite(app, file);
-    if (ok && (!save || app.cfg.screenshotCopy)) { const std::string cmd = "wl-copy --type image/png < '" + file + "'"; runDetached({"bash", "-c", cmd.c_str()}); }
+    if (ok && (!save || app.cfg.screenshotCopy)) {
+        std::string quoted;
+        for (const char c : file) quoted += c == '\'' ? "'\\''" : std::string(1, c);
+        const std::string cmd = "wl-copy --type image/png < '" + quoted + "'";
+        runDetached({"bash", "-c", cmd.c_str()});
+    }
     if (ok && saved) runDetached({"notify-send", "-a", "end4pC", "-i", file.c_str(), "Screenshot saved", file.c_str()});
     closeCapture(app);
 }

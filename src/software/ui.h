@@ -15,14 +15,17 @@ bool isBusy(const Pkg& p) { return g.busyKeys.count(pkgKey(p)) > 0; }
 void rebuildIndex() {
     g_installed.clear();
     g_updates.clear();
-    for (const auto* list : {&g.flatpakInstalled, &g.pacmanInstalled, &g.aurInstalled}) for (const Pkg& p : *list) g_installed.insert(pkgKey(p));
-    for (const auto* list : {&g.updFlatpak, &g.updPacman, &g.updAur}) for (const Pkg& p : *list) g_updates[pkgKey(p)] = p.newVersion;
+    for (const auto* list : {&g.flatpakInstalled, &g.pacmanInstalled, &g.aurInstalled, &g.xbpsInstalled}) for (const Pkg& p : *list) g_installed.insert(pkgKey(p));
+    for (const auto* list : {&g.updFlatpak, &g.updPacman, &g.updAur, &g.updXbps}) for (const Pkg& p : *list) g_updates[pkgKey(p)] = p.newVersion;
 }
-bool sourceOn(Source s) { return s == Source::Flatpak ? g.useFlatpak && g.haveFlatpak : s == Source::Pacman ? g.usePacman && g.havePacman : g.useAur && !g.aurHelper.empty(); }
-const char* sourceName(Source s) { return s == Source::Flatpak ? "Flatpak" : s == Source::Pacman ? "Pacman" : "AUR"; }
+bool sourceOn(Source s) {
+    return s == Source::Flatpak ? g.useFlatpak && g.haveFlatpak : s == Source::Pacman ? g.usePacman && g.havePacman : s == Source::Xbps ? g.useXbps && g.haveXbps : g.useAur && !g.aurHelper.empty();
+}
+const char* sourceName(Source s) { return s == Source::Flatpak ? "Flatpak" : s == Source::Pacman ? "Pacman" : s == Source::Xbps ? "XBPS" : "AUR"; }
 std::pair<const char*, const char*> sourceColors(Source s) {
     return s == Source::Flatpak ? std::pair{"tertiary_container", "on_tertiary_container"} : s == Source::Pacman ? std::pair{"secondary_container", "on_secondary_container"}
-                                                                                          : std::pair{"error_container", "on_error_container"};
+        : s == Source::Xbps ? std::pair{"primary_container", "on_primary_container"}
+                            : std::pair{"error_container", "on_error_container"};
 }
 
 // ---- buttons ---------------------------------------------------------------------------------------------------------------------------
@@ -247,7 +250,7 @@ void drawTile(cairo_t* cr, const Pkg& p, double x, double y, double size) {
 }
 
 void badge(cairo_t* cr, double x, double y, const Pkg& p, double& w, double maxWidth = 0) {
-    const std::string label = p.src == Source::Pacman && !p.origin.empty() ? p.origin : sourceName(p.src);
+    const std::string label = (p.src == Source::Pacman || p.src == Source::Xbps) && !p.origin.empty() ? p.origin : sourceName(p.src);
     w = textWidth(label, 11, true) + 16;
     if (maxWidth > 0) w = std::min(w, maxWidth);
     const auto [bg, fg] = sourceColors(p.src);
@@ -329,14 +332,14 @@ const std::vector<Category>& categories() {
 }
 const std::vector<const char*>& categoryIds(const Category& category, Source source) {
     if (source == Source::Flatpak) return category.flatpak;
-    return source == Source::Pacman ? category.pacman : category.aur;
+    return source == Source::Aur ? category.aur : category.pacman;  // (Void's names are mostly the Arch ones; the rest simply do not show)
 }
 bool discoverSourceSelected(Source source) {
     return sourceOn(source) && (g.filter == 0 || g.filter == static_cast<int>(source) + 1);
 }
 std::vector<const Pkg*> discoverItems(size_t category) {
     std::vector<const Pkg*> out;
-    for (const auto* catalog : {&g.catalog, &g.pacmanCatalog, &g.aurCatalog}) {
+    for (const auto* catalog : {&g.catalog, &g.pacmanCatalog, &g.aurCatalog, &g.xbpsCatalog}) {
         if (catalog->empty()) continue;
         const Source source = catalog->front().src;
         if (!discoverSourceSelected(source)) continue;
@@ -350,6 +353,7 @@ std::vector<const Pkg*> discoverItems(size_t category) {
 bool loadingDiscover() {
     return (discoverSourceSelected(Source::Flatpak) && g.loadingFlatpak)
         || (discoverSourceSelected(Source::Pacman) && g.loadingPacmanCatalog)
+        || (discoverSourceSelected(Source::Xbps) && g.loadingXbpsCatalog)
         || (discoverSourceSelected(Source::Aur) && g.loadingAurCatalog);
 }
 // What the search finds, best first, from the sources that are on.
@@ -366,6 +370,7 @@ std::vector<Pkg> searchItems() {
     }
     if (sourceOn(Source::Pacman) && (g.filter == 0 || g.filter == 2)) for (const Pkg& p : g.searchPacman) { Pkg q = p; q.summary = p.summary; scored.push_back({std::max(1, sw::matchScore(q, g.query)), q}); }
     if (sourceOn(Source::Aur) && (g.filter == 0 || g.filter == 3)) for (const Pkg& p : g.searchAur) scored.push_back({std::max(1, sw::matchScore(p, g.query)) - 5, p});
+    if (sourceOn(Source::Xbps) && (g.filter == 0 || g.filter == 4)) for (const Pkg& p : g.searchXbps) scored.push_back({std::max(1, sw::matchScore(p, g.query)), p});
     std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     std::vector<Pkg> out;
     for (auto& kv : scored) { if (out.size() >= 90) break; out.push_back(kv.second); }
@@ -380,6 +385,7 @@ std::vector<Pkg> installedItems() {
     take(g.flatpakInstalled, 1);
     take(g.pacmanInstalled, 2);
     take(g.aurInstalled, 3);
+    take(g.xbpsInstalled, 4);
     std::sort(out.begin(), out.end(), [](const Pkg& a, const Pkg& b) { return sw::lower(a.name) < sw::lower(b.name); });
     return out;
 }
@@ -392,12 +398,14 @@ std::vector<Pkg> updateItems() {
     take(g.updFlatpak, 1);
     take(g.updPacman, 2);
     take(g.updAur, 3);
+    take(g.updXbps, 4);
     return out;
 }
 int updateCount() {
     return static_cast<int>((sourceOn(Source::Flatpak) ? g.updFlatpak.size() : 0)
         + (sourceOn(Source::Pacman) ? g.updPacman.size() : 0)
-        + (sourceOn(Source::Aur) ? g.updAur.size() : 0));
+        + (sourceOn(Source::Aur) ? g.updAur.size() : 0)
+        + (sourceOn(Source::Xbps) ? g.updXbps.size() : 0));
 }
 
 // ---- cards -----------------------------------------------------------------------------------------------------------------------------
@@ -511,7 +519,7 @@ double drawHero(cairo_t* cr, const Rect& area, double top) {
         text(cr, f->summary, r.x + 36, r.y + 106, 16, false, ink, 0.85, r.w - 400, 0, true, 2);
     } else {
         text(cr, loadingDiscover() ? i18n::tr("Loading apps…") : i18n::tr("Find apps for your desktop"), r.x + 32, r.y + 50, 30, true, ink, 1, r.w - 64);
-        text(cr, i18n::tr("Search above: apps from Flathub, packages from the Arch repositories and, if you switch it on in Settings, the AUR."), r.x + 32, r.y + 98, 15, false, ink, 0.85, r.w - 160, 0, true, 3);
+        text(cr, i18n::tr("Search above: apps and packages from the sources you switched on in Settings (Flatpak, the repositories of this system, and the AUR if enabled)."), r.x + 32, r.y + 98, 15, false, ink, 0.85, r.w - 160, 0, true, 3);
     }
     return h + 18;
 }
@@ -550,6 +558,7 @@ void drawTabs(cairo_t* cr, int W) {
         if (sourceOn(Source::Flatpak)) f.push_back({"Flatpak", 1});
         if (sourceOn(Source::Pacman)) f.push_back({"Pacman", 2});
         if (sourceOn(Source::Aur)) f.push_back({"AUR", 3});
+        if (sourceOn(Source::Xbps)) f.push_back({"XBPS", 4});
         if (f.size() > 2) {
             double total = 0;
             for (auto& kv : f) total += textWidth(kv.first, 14, true) + 32 + 8;
@@ -613,6 +622,8 @@ double drawSettings(cairo_t* cr, const Rect& area, double top) {
     toggleRow(cr, {area.x, y, area.w, h}, 0, "Flatpak", g.haveFlatpak ? i18n::tr("Apps from Flathub: they are installed in their own sandbox and updated from here.") : i18n::tr("Flatpak is not installed on this system."), g.useFlatpak && g.haveFlatpak, g.haveFlatpak);
     y += h + 12;
     toggleRow(cr, {area.x, y, area.w, h}, 1, "Pacman", g.havePacman ? i18n::tr("Packages of the Arch repositories. Installing and removing asks for your password.") : i18n::tr("Pacman was not found: this is not an Arch system."), g.usePacman && g.havePacman, g.havePacman);
+    y += h + 12;
+    toggleRow(cr, {area.x, y, area.w, h}, 4, "XBPS", g.haveXbps ? i18n::tr("Packages of the Void Linux repositories. Installing and removing asks for your password.") : i18n::tr("XBPS was not found: this is not a Void Linux system."), g.useXbps && g.haveXbps, g.haveXbps);
     y += h + 12;
     toggleRow(cr, {area.x, y, area.w, h}, 2, "AUR", !g.aurHelper.empty() ? i18n::tr("Packages that anyone can publish. You read the PKGBUILD before installing, and your helper runs the install in Softwar3.") : i18n::tr("Needs yay or paru. Install one of them to use the AUR."), g.useAur && !g.aurHelper.empty(), !g.aurHelper.empty());
     y += h + 12;
@@ -810,7 +821,7 @@ double drawPackageHeader(cairo_t* cr, int W, const Pkg& p) {
     drawTile(cr, p, x, 120, 72);
     const bool installed = isInstalled(p);
     const double tx = x + 88, headerWidth = width - 88;
-    const std::string action = installed ? i18n::tr("Remove") : p.src == Source::Pacman ? i18n::tr("Install") : "";
+    const std::string action = installed ? i18n::tr("Remove") : (p.src == Source::Pacman || p.src == Source::Xbps) ? i18n::tr("Install") : "";
     const double actionWidth = action.empty() ? 0 : pillWidth(action);
     if (!action.empty())
         pillButton(cr, {W - x - actionWidth, 139, actionWidth, 34}, installed ? DialogSecond : DialogMain, 0,
@@ -821,8 +832,9 @@ double drawPackageHeader(cairo_t* cr, int W, const Pkg& p) {
     badge(cr, tx, 157, p, badgeWidth);
     if (installed) text(cr, i18n::tr("Installed"), tx + badgeWidth + 8, 159, 13, false, color("on_surface_variant"), 1,
                         headerWidth - badgeWidth - actionWidth - 16);
+    const bool native = p.src == Source::Pacman || p.src == Source::Xbps;
     const double summaryHeight = text(cr, p.summary, tx, 181, 14, false, color("on_surface_variant"), 1, headerWidth, 0,
-                                      p.src == Source::Pacman, p.src == Source::Pacman ? 3 : 1);
+                                      native, native ? 3 : 1);
     return std::max(211.0, 193 + summaryHeight);
 }
 
@@ -878,7 +890,7 @@ void drawPackagePage(cairo_t* cr, int W, int H) {
     const Pkg& p = g.detail;
     const double x = 2 * kPad, width = W - 2 * x;
     double y = drawPackageFacts(cr, W, drawPackageHeader(cr, W, p), p);
-    if (p.src == Source::Pacman) {
+    if (p.src == Source::Pacman || p.src == Source::Xbps) {
         if (g.detailLoading) text(cr, i18n::tr("Loading details…"), x, y, 14, false, color("on_surface_variant"));
         else drawDependencies(cr, W, y, "Depends on", p.depends, true);
         return;
@@ -949,8 +961,9 @@ void drawHelp(cairo_t* cr, int W, int H) {
         {"Updates", "Track package updates and run system and AUR updates here."},
         {"Flatpak", "Apps in their own sandbox. Open starts the app; Remove takes it away."},
         {"Pacman", "Packages of the Arch repositories. Installing and removing asks for your password."},
+        {"XBPS", "Packages of the Void Linux repositories. Installing and removing asks for your password."},
         {"AUR", "Packages that anyone can publish. Switch it on in Settings; you read the PKGBUILD first."},
-        {"Settings", "Choose the sources: Flatpak, Pacman and AUR."},
+        {"Settings", "Choose the sources: Flatpak, Pacman, XBPS and AUR."},
     };
     double y = r.y + 78;
     for (const auto& t : tips) {
@@ -1017,7 +1030,7 @@ void drawContent(cairo_t* cr, int W, int H) {
         std::vector<Pkg> items = g.tab == Tab::Discover ? searchItems() : g.tab == Tab::Installed ? installedItems() : updateItems();
         if (g.tab == Tab::Updates) {
             const int n = updateCount();
-            const std::string head = n == 0 ? (g.loadingFlatpak || g.loadingPacman ? i18n::tr("Looking for updates…") : i18n::tr("Everything is up to date")) : std::to_string(n) + " " + i18n::tr("updates");
+            const std::string head = n == 0 ? (g.loadingFlatpak || g.loadingPacman || g.loadingXbps ? i18n::tr("Looking for updates…") : i18n::tr("Everything is up to date")) : std::to_string(n) + " " + i18n::tr("updates");
             text(cr, head, area.x + 6, y + 8, 18, true, color("on_surface"), 1, area.w - 360);
             double right = area.x + area.w;
             auto updateButton = [&](const char* label, int id, int style, bool enabled) {
@@ -1026,14 +1039,14 @@ void drawContent(cairo_t* cr, int W, int H) {
                 pillButton(cr, {right - w, y, w, 40}, id, 0, title, style, enabled);
                 right -= w + 8;
             };
-            const bool native = sourceOn(Source::Pacman) || sourceOn(Source::Flatpak);
+            const bool native = sourceOn(Source::Pacman) || sourceOn(Source::Flatpak) || sourceOn(Source::Xbps);
             if (native) updateButton("Update system", UpdateAll, 0, !g.jobRunning);
             if (sourceOn(Source::Aur)) updateButton("Update with AUR", UpdateWithAur, native ? 1 : 0, !g.jobRunning);
             updateButton("Check again", Refresh, 1, !g.jobRunning);
             y += 56;
         }
         if (items.empty()) {
-            const bool searching = g.tab == Tab::Discover && (g.searchingPacman || g.searchingAur || g.queryPending);
+            const bool searching = g.tab == Tab::Discover && (g.searchingPacman || g.searchingAur || g.searchingXbps || g.queryPending);
             if (searching) { spinner(cr, area.x + area.w / 2, y + 60, 12, color("primary")); total = y - base + 120; }
             else if (g.tab != Tab::Updates) empty(g.tab == Tab::Discover ? i18n::tr("Nothing found") : i18n::tr("Nothing installed from these sources"));
             else total = y - base;
@@ -1120,7 +1133,7 @@ void drawWindow(cairo_t* cr, int W, int H) {
         cairo_fill(cr);
         icon(cr, "settings", b.x + (b.w - 22) / 2, b.y + (b.h - 22) / 2, 22, fg);
     }
-    if (g.pkgbuildOpen || (g.detailOpen && g.detail.src == Source::Pacman)) {
+    if (g.pkgbuildOpen || (g.detailOpen && (g.detail.src == Source::Pacman || g.detail.src == Source::Xbps))) {
         drawPackagePage(cr, W, H);
         if (g.helpOpen) drawHelp(cr, W, H);
         if (g.transactionOpen) drawTransaction(cr, W, H);

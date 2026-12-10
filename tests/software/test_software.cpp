@@ -66,6 +66,25 @@ int main() {
         const auto v = parsePacmanInfo("Installed From  : cachyos-extra-v3\nName            : vlc\nVersion         : 3.0.21-1\nDescription     : A player\nURL             : https://x.org\n\nName            : zsh\nVersion         : 5.9\nDescription     : A shell\n", true);
         CHECK(v.size() == 2 && v[1].id == "zsh" && v[1].installed && v[0].url == "https://x.org" && v[0].origin == "cachyos-extra-v3");
     }
+    // xbps (Void Linux)
+    {
+        std::string n, v;
+        CHECK(xbpsNameVersion("ntfs-3g-2024.10.9_1", n, v) && n == "ntfs-3g" && v == "2024.10.9_1");
+        CHECK(xbpsNameVersion("libsigc++-2.12.1_1", n, v) && n == "libsigc++" && v == "2.12.1_1");
+        CHECK(!xbpsNameVersion("firefox", n, v) && !xbpsNameVersion("-bad-1.0_1", n, v));
+        CHECK(xbpsRepoName("https://repo-default.voidlinux.org/current/multilib/") == "multilib");
+        const auto s = parseXbpsSearch("[*] firefox-115.0_1 Mozilla Firefox web browser\n[-] vlc-3.0.20_1 Video player\nbroken line\n[-] -evil-1.0_1 x\n");
+        CHECK(s.size() == 2 && s[0].id == "firefox" && s[0].version == "115.0_1" && s[0].installed && s[0].summary == "Mozilla Firefox web browser" && !s[1].installed && s[1].src == Source::Xbps);
+        const auto li = parseXbpsInstalled("ii firefox-115.0_1 Mozilla Firefox web browser\nuu halfconfigured-1.0_1 Half\nhr going-1.0_1 Gone\n");
+        CHECK(li.size() == 2 && li[0].installed && li[1].id == "halfconfigured");
+        const auto info = parseXbpsInfo("architecture: x86_64\npkgname: firefox\npkgver: firefox-115.0_1\nshort_desc: Mozilla Firefox web browser\nhomepage: https://www.mozilla.org/firefox/\nlicense: MPL-2.0\nmaintainer: Void Linux contributors\nrepository: https://repo-default.voidlinux.org/current\ninstalled_size: 312MiB\nfilename-size: 812KiB\nrun_depends:\n\tglibc>=2.40_1\n\tnss>=3.100_1\n", false);
+        CHECK(info.size() == 1 && info[0].id == "firefox" && info[0].version == "115.0_1" && info[0].summary.find("Mozilla") == 0 && info[0].url.starts_with("https://www.mozilla.org") && info[0].license == "MPL-2.0" && info[0].origin == "current" && info[0].installedSize == "312MiB" && info[0].downloadSize == "812KiB" && info[0].depends.size() == 2 && info[0].depends[0] == "glibc>=2.40_1");
+        CHECK(parseXbpsInfo("pkgver: -bad-1_1\n", true).empty());
+        const auto up = parseXbpsUpdates("firefox-115.0_1 update x86_64 https://repo-default.voidlinux.org/current 12345 6789\nvlc-3.0.20_1 install x86_64 https://repo-default.voidlinux.org/current 1 2\nfirefox-115.0_1 update x86_64 https://repo-default.voidlinux.org/current 1 2\n");
+        CHECK(up.size() == 1 && up[0].id == "firefox" && up[0].newVersion == "115.0_1" && up[0].origin == "current" && up[0].update && up[0].version.empty());
+        const auto old = parseXbpsUpdates("Name Action Version New version Download size\nfirefox update 114.0_1 115.0_1 812KiB\nvlc install 3.0_1 3.0.20_1 9MiB\nbad line here now\n");
+        CHECK(old.size() == 1 && old[0].id == "firefox" && old[0].version == "114.0_1" && old[0].newVersion == "115.0_1");
+    }
     // Interactive package manager prompts.
     CHECK(packagePrompt(":: Proceed with installation? [Y/n] ") == Prompt::YesNo);
     CHECK(packagePrompt("Proceed with these changes? [y/N]: ") == Prompt::YesNo);

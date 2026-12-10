@@ -77,6 +77,15 @@ meson setup build
 ninja -C build
 ```
 
+Or with the Makefile at the repository root (release+LTO build, links `end4pC` into `~/.local/bin`, adds the menu entries; it does not install packages, dotfiles or compositor configs — the installer above does that):
+
+```bash
+make install                    # all programs
+make install APPS=play3r,fil3s  # only those (APPS=none for none of them)
+make uninstall                  # remove the command and menu entries
+make clean                      # remove build/
+```
+
 Binaries produced in `build/`:
 
 | Binary | What it is |
@@ -165,5 +174,7 @@ end4pC run                          # detached; does nothing if it is already ru
 ~/.config/end4pC/build/end4pC       # foreground, prints its log (useful when debugging)
 end4pC restart                      # or SUPER + R, works even if the shell is stuck
 ```
+
+The compositor autostarts run `scripts/watchdog.sh` instead of the binary: it restarts the shell after a crash (a dead shell also means no bar, notifications or polkit prompts), but not after `end4pC quit`. Gives up after 5 crashes in a minute. Installed builds use `meson setup build -Dbuildtype=release -Db_lto=true` (the installer and `end4pC update` pass both); a hand build keeps the default debug-optimised type unless you pass them.
 
 Open Settings from the bar's gear, with `SUPER + Escape`, or `end4pC settings`.

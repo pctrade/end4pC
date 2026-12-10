@@ -19,6 +19,10 @@ inline cairo_t* mkcr(cairo_surface_t* s) {
     cairo_set_font_options(c, fo);
     return c;
 }
+// A fresh image surface can fail (absurd width/height): get_data() is then NULL and stride 0, so writes through it segfault.
+inline bool surfOk(cairo_surface_t* s) {
+    return s && cairo_surface_status(s) == CAIRO_STATUS_SUCCESS && cairo_image_surface_get_data(s) != nullptr;
+}
 inline void rrect(cairo_t* cr, double x, double y, double w, double h, double r) {
     r = std::min(r, std::min(w, h) / 2);
     cairo_new_sub_path(cr);
@@ -38,6 +42,7 @@ inline cairo_surface_t* loadCover(const std::string& path, int w, int h) {
     if (!pb) return nullptr;
     const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), nch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
     cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    if (!surfOk(img)) { cairo_surface_destroy(img); g_object_unref(pb); return nullptr; }
     unsigned char* dst = cairo_image_surface_get_data(img);
     const int drs = cairo_image_surface_get_stride(img);
     const guchar* px = gdk_pixbuf_get_pixels(pb);
