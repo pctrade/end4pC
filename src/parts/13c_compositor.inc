@@ -236,15 +236,15 @@ std::string wmQuitCommand() {
 }
 
 // Workspaces: the bar's numbers. Hyprland's ids; on niri the focused output's index; on MangoWC the focused monitor's tags.
-void focusWorkspace(int id) {
+void focusWorkspace(App& app, int id) {
     if (wmKind() == Wm::Niri) { runDetached({"niri", "msg", "action", "focus-workspace", std::to_string(id).c_str()}); return; }
     if (wmKind() == Wm::Sway) {
-        if (wmActiveWorkspace() != id) runDetached({"swaymsg", "workspace", "number", std::to_string(id).c_str()});
+        if (app.workspace != id) runDetached({"swaymsg", "workspace", "number", std::to_string(id).c_str()});
         return;
     }
     if (wmKind() == Wm::Mango) {
         const std::string c = "view," + std::to_string(id);
-        if (wmActiveWorkspace() != id) runDetached({"mmsg", "dispatch", c.c_str()});
+        if (app.workspace != id) runDetached({"mmsg", "dispatch", c.c_str()});  // app.workspace is kept current by the watch-events: no round trip to ask first
         return;
     }
     const std::string r = hyprRequest("dispatch hl.dsp.focus({ workspace = " + std::to_string(id) + " })");
@@ -254,14 +254,14 @@ void focusWorkspace(int id) {
 int wmWorkspaceCount();  // (defined below; focusWorkspaceRelative needs it)
 
 // The wheel over the workspaces of the bar: the next or the previous one.
-void focusWorkspaceRelative(int dir) {
+void focusWorkspaceRelative(App& app, int dir) {
     if (wmKind() == Wm::Niri) { runDetached({"niri", "msg", "action", dir > 0 ? "focus-workspace-down" : "focus-workspace-up"}); return; }
     if (wmKind() == Wm::Sway) { runDetached({"swaymsg", "workspace", dir > 0 ? "next" : "prev"}); return; }
     if (wmKind() == Wm::Mango) {
-        const int count = wmWorkspaceCount();
+        const int count = app.tagNum > 0 ? app.tagNum : wmWorkspaceCount();
         if (count <= 0) return;
-        const int cur = wmActiveWorkspace();
-        focusWorkspace((cur - 1 + dir + count) % count + 1);
+        const int cur = app.workspace > 0 ? app.workspace : wmActiveWorkspace();
+        focusWorkspace(app, (cur - 1 + dir + count) % count + 1);
         return;
     }
     const std::string r = hyprRequest(std::string("dispatch hl.dsp.focus({ workspace = \"r") + (dir > 0 ? "+1" : "-1") + "\" })");
@@ -302,7 +302,8 @@ void refreshOccupied(App& app) {
         app.occupiedSpecial = std::move(occupied.special);
         app.closedSpecial = wsmon::closedSpecialCount(app.monitorWorkspaces, app.occupiedSpecial);
     } else app.occupied = wmOccupiedWorkspaces();
-    app.wsCount = wmWorkspaceCount();
+    app.tagNum = wmWorkspaceCount();
+    app.wsCount = app.tagNum;
     if (wmKind() == Wm::Mango && app.wsCount > app.cfg.workspaces) app.wsCount = app.cfg.workspaces;  // the bar shows the configured number of tags (of tag_num)
 }
 
@@ -310,38 +311,43 @@ void refreshActiveWorkspace(App& app) {
     if (const int id = wmActiveWorkspace(); id > 0) app.workspace = id;
 }
 
+// MangoWC's keyboard lines from a layout name (as `mmsg get keyboardlayout` or a Mango watch line gives it).
+std::string wmKeyboardsTsvFromName(const std::string& current) {
+    if (current.empty()) return "";
+    std::string codes = mangoConfigValue("xkb_rules_layout"), variants = mangoConfigValue("xkb_rules_variant");
+    if (codes.empty()) {
+        codes = xkbForName(current).code;
+    } else {
+        std::vector<std::string> codeList, variantList;
+        std::stringstream sc(codes), sv(variants);
+        for (std::string c; std::getline(sc, c, ',');) codeList.push_back(c);
+        for (std::string v; std::getline(sv, v, ',');) variantList.push_back(v);
+        variants.clear();
+        const XkbLayout cur = xkbForName(current);
+        int active = -1, byCode = 0;
+        for (size_t i = 0; i < codeList.size(); i++) {
+            if (i) variants += ",";
+            const std::string var = i < variantList.size() ? variantList[i] : "";
+            variants += var;
+            if (codeList[i] == cur.code) {
+                byCode = static_cast<int>(i);
+                if (var == cur.variant) active = static_cast<int>(i);
+            }
+        }
+        if (active < 0) active = byCode;
+        codes = "";
+        for (size_t i = 0; i < codeList.size(); i++) codes += (i ? "," : "") + codeList[i];
+        if (codes.empty()) return "";
+        return "mango\t" + codes + "\t" + variants + "\t" + std::to_string(active) + "\t" + current;
+    }
+    return "mango\t" + codes + "\t\t0\t" + current;
+}
+
 std::string wmKeyboardsTsv() {
     if (wmKind() == Wm::Mango) {
         std::string current = captureArgv({"bash", "-c", "mmsg get keyboardlayout 2>/dev/null | jq -r '.layout // empty' 2>/dev/null"});
         current = current.substr(0, current.find('\n'));
-        if (current.empty()) return "";
-        std::string codes = mangoConfigValue("xkb_rules_layout"), variants = mangoConfigValue("xkb_rules_variant");
-        if (codes.empty()) {
-            codes = xkbForName(current).code;
-        } else {
-            std::vector<std::string> codeList, variantList;
-            std::stringstream sc(codes), sv(variants);
-            for (std::string c; std::getline(sc, c, ',');) codeList.push_back(c);
-            for (std::string v; std::getline(sv, v, ',');) variantList.push_back(v);
-            variants.clear();
-            const XkbLayout cur = xkbForName(current);
-            int active = -1, byCode = 0;
-            for (size_t i = 0; i < codeList.size(); i++) {
-                if (i) variants += ",";
-                const std::string var = i < variantList.size() ? variantList[i] : "";
-                variants += var;
-                if (codeList[i] == cur.code) {
-                    byCode = static_cast<int>(i);
-                    if (var == cur.variant) active = static_cast<int>(i);
-                }
-            }
-            if (active < 0) active = byCode;
-            codes = "";
-            for (size_t i = 0; i < codeList.size(); i++) codes += (i ? "," : "") + codeList[i];
-            if (codes.empty()) return "";
-            return "mango\t" + codes + "\t" + variants + "\t" + std::to_string(active) + "\t" + current;
-        }
-        return "mango\t" + codes + "\t\t0\t" + current;
+        return wmKeyboardsTsvFromName(current);
     }
     if (wmKind() == Wm::Niri) {
         const std::string out = captureArgv({"bash", "-c",
@@ -412,7 +418,74 @@ struct WmEvents {
     bool reread = false;    // the workspace in use must be asked again (niri's events do not name it)
     bool monitors = false;  // a screen came, went, or got another workspace: what each bar shows may change
     int workspace = 0;
+    // MangoWC only, read out of the watch line itself (mangoParseWatch): the shell need not ask `mmsg` again for what the line already says.
+    bool hasOccupied = false;
+    std::set<int> occupiedSet;
+    int tagNum = 0;
+    std::string keyboardName;
 };
+
+// One `"key":"value"` string in a JSON line, with the small escapes undone. False when the value uses a \u escape (the caller then asks the tool, which prints the real text).
+bool mangoJsonString(const std::string& s, const char* key, size_t from, std::string& out) {
+    std::string pat = "\"";
+    pat += key;
+    pat += "\":\"";
+    size_t p = s.find(pat, from);
+    if (p == std::string::npos) return false;
+    out.clear();
+    for (size_t i = p + pat.size(); i < s.size(); i++) {
+        const char c = s[i];
+        if (c == '"') return true;
+        if (c != '\\') { out += c; continue; }
+        if (++i >= s.size()) return false;
+        switch (s[i]) {
+            case '"': out += '"'; break;
+            case '\\': out += '\\'; break;
+            case '/': out += '/'; break;
+            case 'n': out += '\n'; break;
+            case 't': out += '\t'; break;
+            case 'r': out += '\r'; break;
+            default: return false;
+        }
+    }
+    return false;
+}
+
+int mangoJsonInt(const std::string& s, const char* key, size_t from = 0) {
+    std::string pat = "\"";
+    pat += key;
+    pat += "\":";
+    const size_t p = s.find(pat, from);
+    return p == std::string::npos ? -1 : std::atoi(s.c_str() + p + pat.size());
+}
+
+// The focused monitor's tags, active tag, tag count, active window and keyboard layout, out of one `mmsg watch all-monitors` line.
+void mangoParseWatch(const std::string& line, WmEvents& e) {
+    const size_t act = line.find("\"active\":true");
+    if (act == std::string::npos) return;
+    if (const int tag = mangoJsonInt(line, "tag_num", act); tag > 0) e.tagNum = tag;
+    const size_t tags = line.find("\"tags\":[", act);
+    const size_t activeTags = line.find("\"active_tags\":[", act);
+    if (activeTags != std::string::npos) {
+        const int ws = std::atoi(line.c_str() + activeTags + std::strlen("\"active_tags\":["));
+        if (ws > 0) e.workspace = ws;
+    }
+    if (tags != std::string::npos && activeTags != std::string::npos && tags < activeTags) {
+        e.hasOccupied = true;
+        for (size_t p = line.find("\"index\":", tags); p != std::string::npos && p < activeTags;) {
+            const int id = std::atoi(line.c_str() + p + std::strlen("\"index\":"));
+            const size_t cnt = line.find("\"client_count\":", p);
+            if (cnt == std::string::npos || cnt >= activeTags) break;
+            if (id > 0 && std::atoi(line.c_str() + cnt + std::strlen("\"client_count\":")) > 0) e.occupiedSet.insert(id);
+            p = line.find("\"index\":", cnt);
+        }
+    }
+    if (const size_t ac = line.find("\"active_client\":{", act); ac != std::string::npos) {
+        std::string appid, title;
+        if (mangoJsonString(line, "appid", ac, appid) && mangoJsonString(line, "title", ac, title)) e.activeTitle = std::pair{appid, title};
+    }
+    mangoJsonString(line, "keyboardlayout", act, e.keyboardName);
+}
 
 void wmClassifyEvent(const std::string& line, WmEvents& e, std::string& hyprActiveWindow) {
     if (wmKind() == Wm::Mango) {
@@ -420,6 +493,7 @@ void wmClassifyEvent(const std::string& line, WmEvents& e, std::string& hyprActi
         if (line.rfind("{\"monitors\":", 0) == 0) {
             e.occupied = e.window = e.focus = e.reread = e.keyboard = e.monitors = true;
             e.covered = true;
+            mangoParseWatch(line, e);
         }
         return;
     }

@@ -158,28 +158,7 @@ private:
     }
 };
 
-std::string jsonEscape(const std::string& in) {
-    std::string out;
-    for (const char ch : in) {
-        const unsigned char c = static_cast<unsigned char>(ch);
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    char buf[8];
-                    std::snprintf(buf, sizeof buf, "\\u%04x", c);
-                    out += buf;
-                } else {
-                    out += ch;
-                }
-        }
-    }
-    return out;
-}
+std::string jsonEscape(const std::string& in) { return jsonmini::escape(in); }
 
 bool readJsonStringKey(const std::string& text, const char* key, std::string& out) {
     const std::string quoted = std::string("\"") + key + "\"";

@@ -168,22 +168,23 @@ bool paintCollage(cairo_t* cr, int w, int h, const std::string& wallpaper, const
     bool complete = true;
     const double ds = hidpi::scaleOf(cr);  // (the pictures are decoded at the canvas's real pixels; collageReady asks for the same size)
     const int pw = hidpi::bufferExtent(w, ds), ph = hidpi::bufferExtent(h, ds);
-    auto fetch = [&](const std::string& path) {
-        const CollageLookup got = lookupCollageImage(path, pw, ph, blocking);
+    auto fetch = [&](const std::string& path, int tw, int th) {
+        const CollageLookup got = lookupCollageImage(path, std::max(tw, 8), std::max(th, 8), blocking);
         complete = complete && !got.pending;
         return got.image;
     };
-    const CollageImage wall = fetch(wallpaper);
-    auto pictureOf = [&](const std::string& path) {
-        const CollageImage img = fetch(path);
+    const CollageImage wall = fetch(wallpaper, pw, ph);
+    auto pictureOf = [&](const std::string& path, int tw, int th) {
+        const CollageImage img = fetch(path, tw, th);
         return img ? img : wall;
     };
     cairo_set_source_rgb(cr, r, g, b);
     cairo_paint(cr);
-    const CollageImage primary = pictureOf(collagePrimaryImage(spec));
+    const CollageImage primary = pictureOf(collagePrimaryImage(spec), pw, ph);
     if (primary) paintCollageBackdrop(cr, w, h, primary.get(), spec.blur);
     for (const CollageTile& tile : tiles) {
-        const CollageImage img = pictureOf(tile.img);
+        // each tile is decoded at its own size, not the whole screen's (a 400x300 tile was an 18 MB picture)
+        const CollageImage img = pictureOf(tile.img, hidpi::bufferExtent(static_cast<int>(tile.rect.w), ds), hidpi::bufferExtent(static_cast<int>(tile.rect.h), ds));
         if (img) paintCollageTile(cr, tile.rect, spec.radius, img.get());
     }
     return complete;
@@ -199,14 +200,17 @@ cairo_surface_t* collageRenderSurface(const std::string& wallpaper, int w, int h
 }
 
 bool collageReady(const Bar& bar, const App& app, const CollageSpec& spec) {
-    std::vector<std::string> paths = collageImagePaths(spec);
-    paths.push_back(wallpaperForOutput(app, bar.connector));
-    paths.push_back(collagePrimaryImage(spec));
     bool ready = true;
-    const double ds = std::max(1.0, bar.wpScale.factor());  // (the size paintCollage asks for)
+    const double ds = std::max(1.0, bar.wpScale.factor());  // (the sizes paintCollage asks for)
     const int pw = hidpi::bufferExtent(static_cast<int>(bar.wpW), ds), ph = hidpi::bufferExtent(static_cast<int>(bar.wpH), ds);
-    for (const std::string& path : paths)
-        if (lookupCollageImage(path, pw, ph, false).pending) ready = false;
+    const CollageSpec inset = withBarInsets(spec, bar, app);  // (collagePaintNow paints the inset spec; ask for its tile sizes)
+    if (lookupCollageImage(wallpaperForOutput(app, bar.connector), pw, ph, false).pending) ready = false;
+    if (lookupCollageImage(collagePrimaryImage(inset), pw, ph, false).pending) ready = false;
+    for (const CollageTile& tile : collageTiles(inset, static_cast<int>(bar.wpW), static_cast<int>(bar.wpH))) {
+        const int tw = std::max(hidpi::bufferExtent(static_cast<int>(tile.rect.w), ds), 8);
+        const int th = std::max(hidpi::bufferExtent(static_cast<int>(tile.rect.h), ds), 8);
+        if (lookupCollageImage(tile.img, tw, th, false).pending) ready = false;
+    }
     return ready;
 }
 

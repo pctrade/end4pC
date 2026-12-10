@@ -31,8 +31,12 @@ void timersSave() {
     for (size_t i = 0; i < T.swLaps.size(); i++) out << (i ? "," : "") << T.swLaps[i];
     out << '\n';
     out << "N|" << T.nextId << '\n';
+    out.flush();
+    if (!out.good()) { out.close(); std::error_code ec; std::filesystem::remove(timersPath() + ".tmp", ec); return; }
     out.close();
-    std::filesystem::rename(timersPath() + ".tmp", timersPath());
+    if (const int fd = open((timersPath() + ".tmp").c_str(), O_RDONLY); fd >= 0) { fsync(fd); close(fd); }
+    std::error_code ec;
+    std::filesystem::rename(timersPath() + ".tmp", timersPath(), ec);
 }
 
 void timersLoad() {

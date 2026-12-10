@@ -12,9 +12,10 @@ void onOutputName(void* d, wl_output*, const char* name) {
 }
 const wl_output_listener kOutputListener = {
     [](void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {},
-    [](void* d, wl_output*, uint32_t flags, int32_t, int32_t height, int32_t) {
+    [](void* d, wl_output*, uint32_t flags, int32_t, int32_t height, int32_t refresh) {
         auto* info = static_cast<OutInfo*>(d);
         if ((flags & WL_OUTPUT_MODE_CURRENT) && height > info->app->screenH) info->app->screenH = height;
+        if ((flags & WL_OUTPUT_MODE_CURRENT) && refresh > 0) info->app->refreshHz = std::max(info->app->refreshHz, (refresh + 500) / 1000);
     },
     [](void*, wl_output*) {},
     [](void*, wl_output*, int32_t) {},
@@ -168,6 +169,7 @@ int unixAddr(sockaddr_un& a, const std::string& path) {
 }
 
 int listenSocket(const std::string& path) {
+    if (path.compare(0, 5, "/tmp/") == 0) return -1;  // no control socket in a world-readable place
     sockaddr_un a;
     if (unixAddr(a, path) < 0) return -1;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
@@ -177,6 +179,7 @@ int listenSocket(const std::string& path) {
         close(fd);
         return -1;
     }
+    chmod(path.c_str(), 0600);  // only this user may talk to the shell (the runtime dir is not always 0700)
     return fd;
 }
 
@@ -184,6 +187,11 @@ constexpr size_t kIpcRequestMax = 8192;
 void handleClient(App& app, int listenFd) {
     int c = accept4(listenFd, nullptr, nullptr, SOCK_CLOEXEC);
     if (c < 0) return;
+    {   // the socket carries full shell control (set/lock/quit/launch): only our own uid may use it
+        ucred cred{};
+        socklen_t clen = sizeof cred;
+        if (getsockopt(c, SOL_SOCKET, SO_PEERCRED, &cred, &clen) == 0 && cred.uid != geteuid()) { close(c); return; }
+    }
     timeval tv{0, 200000};
     setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     char buf[kIpcRequestMax + 1];
@@ -268,7 +276,7 @@ void handleClient(App& app, int listenFd) {
         syncWallpaperPalette(app);
         reply = "ok";
     }
-    else if (cmd.rfind("workspace ", 0) == 0) { focusWorkspace(std::atoi(cmd.c_str() + 10)); reply = "ok"; }
+    else if (cmd.rfind("workspace ", 0) == 0) { focusWorkspace(app, std::atoi(cmd.c_str() + 10)); reply = "ok"; }
     else if (cmd == "workspace") reply = std::to_string(app.workspace);
     else if (cmd == "music") reply = app.musicStatus + " / " + app.musicArtist + " / " + app.musicTitle + " / art=" + (app.musicArt ? "yes" : "no");
     else if (cmd.rfind("notifications ", 0) == 0) { app.notifCount = std::max(0, std::atoi(cmd.c_str() + 14)); drawAll(app); reply = "ok"; }
@@ -804,7 +812,7 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
     if (app.ov.surface && (ev.occupied || ev.window || ev.title)) ovSoon(app, ev.occupied || ev.window);
     if (ev.covered && app.dv.surface) deskVizCheckCovered(app);
     if (ev.covered) videoPauseSync(app, true);
-    if (ev.reread) {
+    if (ev.reread && ev.workspace <= 0) {  // (MangoWC's watch line already named the active tag: nothing to ask)
         const int id = wmActiveWorkspace();
         if (id > 0 && id != app.workspace) { app.workspace = id; changed = true; }
     }
@@ -817,9 +825,16 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
         const std::set<int> before = app.occupied;
         const int countBefore = app.wsCount;
         const size_t closedBefore = app.closedSpecial;
-        refreshOccupied(app);
+        if (ev.hasOccupied) {  // MangoWC: the watch line listed the occupied tags and the tag count: no `mmsg` round trips
+            app.occupied = ev.occupiedSet;
+            if (ev.tagNum > 0) app.tagNum = ev.tagNum;
+            app.wsCount = app.tagNum > 0 ? app.tagNum : wmWorkspaceCount();
+            if (app.wsCount > app.cfg.workspaces) app.wsCount = app.cfg.workspaces;
+        } else refreshOccupied(app);
         changed = changed || before != app.occupied || countBefore != app.wsCount || closedBefore != app.closedSpecial;
-        if (refreshWsApps(app)) changed = true;
+        // The per-workspace apps can only change when the occupied tags did, or the focused app did (its title alone does not matter).
+        const bool wsAppsStale = !ev.hasOccupied || before != app.occupied || !ev.activeTitle || app.wsMainClass[app.workspace] != ev.activeTitle->first;
+        if (wsAppsStale && refreshWsApps(app)) changed = true;
         dockOnWindowsChanged(app);
     }
     if (app.cfg.dock && app.cfg.dockAutoHide == 2 && (changed || ev.workspace > 0)) dockSmartUpdate(app);
@@ -829,7 +844,9 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
         if (ev.window) {
             A.titleDue = {};
             A.pendingTitle.reset();
-            if (awinRead(app)) changed = true;
+            if (ev.activeTitle && wmKind() == Wm::Mango) {  // the watch line named the active window: no `mmsg` round trip
+                if (awinUpdate(app, ev.activeTitle->first, ev.activeTitle->second)) changed = true;
+            } else if (awinRead(app)) changed = true;
         } else if (ev.title &&
                    ((!sideBar(app) && widgetStyle(app, "activewindow") != "chip") ||
                     (ev.activeTitle && !ev.activeTitle->first.empty() && ev.activeTitle->first != A.cls))) {
@@ -839,7 +856,7 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
                 A.titleDue = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
         }
     }
-    if (ev.keyboard && kbdRead(app)) {
+    if (ev.keyboard && kbdRead(app, ev.keyboardName)) {
         oskSync(app);
         changed = true;
         if (app.clockP.open() && app.clockP.kind == 5) drawClockPanel(app);

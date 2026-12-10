@@ -1,7 +1,7 @@
 # end4pC for sway / SwayFX: the shell's layer surfaces get a blur behind their painted shape (the sway counterpart of
 # hyprland/end4pC.lua and niri/end4pC*.kdl). Include it from ~/.config/sway/config:
 #     include ~/.config/end4pC/sway/end4pC.sway
-# The shell starts from the sway config's autostart (`exec ~/.config/end4pC/build/end4pC run`), like on the other compositors.
+# The shell starts from the sway config's autostart (`exec ~/.config/end4pC/scripts/watchdog.sh`), like on the other compositors.
 #
 # SwayFX has no ext-background-effect protocol: it blurs a layer surface by its namespace (`layer_effects`). Notes:
 #  - `layer_effects ... blur enable` works on its own: windows are NOT blurred unless you also enable the global `blur enable`

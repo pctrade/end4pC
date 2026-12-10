@@ -57,7 +57,7 @@ void unmountAll(const dm::Disk& d, bool& ok) {
     for (const dm::Part& p : d.parts) mounts.insert(mounts.end(), p.mounts.begin(), p.mounts.end());
     for (const std::string& m : mounts) {
         bool done = false;
-        runCapture({"umount", m}, 20000, done);
+        runCapture({"/usr/bin/umount", m}, 20000, done);  // absolute: this helper runs as root under pkexec
         if (!done) ok = false;
     }
 }

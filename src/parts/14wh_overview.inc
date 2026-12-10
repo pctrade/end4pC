@@ -132,6 +132,13 @@ void ovAllocBuffer(OvWin& w) {
     if (!w.app->shm || w.bw <= 0 || w.bh <= 0 || w.bw > 16384 || w.bh > 16384 || !w.formatKnown) { w.dead = true; return; }
     const int stride = w.bw * 4;
     const size_t size = static_cast<size_t>(stride) * w.bh;
+    {   // a byte budget, not just a window count: 40 full-screen captures would map hundreds of MB
+        constexpr size_t kOvCaptureBudget = 96ull * 1024 * 1024;
+        size_t used = 0;
+        for (const auto& other : w.app->ov.wins)
+            if (other && other.get() != &w) used += other->mapSize;
+        if (used + size > kOvCaptureBudget) { w.dead = true; return; }
+    }
     const int fd = memfd_create("end4pC-overview", 0);
     if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); w.dead = true; return; }
     w.map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
@@ -855,7 +862,7 @@ void ovGoTo(App& app, int id) {
     O.sel = id;
     ovBoostCaptures(O);
     O.switchedAt = std::chrono::steady_clock::now();
-    focusWorkspace(id);
+    focusWorkspace(app, id);
     ovEnsureVisible(app);
     O.dirty = true;
 }

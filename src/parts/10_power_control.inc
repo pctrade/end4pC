@@ -294,6 +294,25 @@ void ccRunScript(const char* a, const char* b = nullptr) {
     if (b) runDetached({"bash", script.c_str(), a, b});
     else runDetached({"bash", script.c_str(), a});
 }
+// night-apply every minute used to fork bash even with night light off and no sunset tool installed.
+void ccNightApply() {
+    std::ifstream f(stateDir() + "/night-mode");
+    std::string mode;
+    if (!std::getline(f, mode)) return;
+    mode = trimmed(mode);
+    if (mode != "on" && mode != "auto") return;
+    const char* pathEnv = std::getenv("PATH");
+    const std::string path = pathEnv && *pathEnv ? pathEnv : "/usr/bin:/bin";
+    for (const char* tool : {"hyprsunset", "wlsunset"}) {
+        for (size_t i = 0;;) {
+            const size_t slash = path.find(':', i);
+            const std::string dir = path.substr(i, slash == std::string::npos ? slash : slash - i);
+            if (!dir.empty() && access((dir + "/" + tool).c_str(), X_OK) == 0) { ccRunScript("night-apply"); return; }
+            if (slash == std::string::npos) break;
+            i = slash + 1;
+        }
+    }
+}
 bool ccFileChanged(const std::string& path, long long& stamp, std::string& text);
 void ccReadStatus(App& app) {
     ControlCenter& C = app.cc;

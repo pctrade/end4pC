@@ -109,7 +109,7 @@ inline Part toPart(const Row& r, uint64_t sector) {
 
 // The command that makes the text parseLsblk reads (kept here so the test and the program agree on the columns).
 inline std::vector<std::string> lsblkCommand() {
-    return {"lsblk", "-P", "-b", "-o", "NAME,PATH,PKNAME,SIZE,TYPE,RM,HOTPLUG,TRAN,MODEL,VENDOR,FSTYPE,LABEL,UUID,PARTLABEL,MOUNTPOINTS,FSUSED,PTTYPE,RO,START,LOG-SEC,ROTA,SERIAL"};
+    return {"/usr/bin/lsblk", "-P", "-b", "-o", "NAME,PATH,PKNAME,SIZE,TYPE,RM,HOTPLUG,TRAN,MODEL,VENDOR,FSTYPE,LABEL,UUID,PARTLABEL,MOUNTPOINTS,FSUSED,PTTYPE,RO,START,LOG-SEC,ROTA,SERIAL"};  // absolute: the root writer must not trust PATH
 }
 
 inline std::vector<Disk> parseLsblk(const std::string& out) {

@@ -21,6 +21,7 @@ Usage:
 import concurrent.futures
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.error
@@ -72,11 +73,19 @@ class ApiError(Exception):
         self.auth = auth
 
 
-def http_get(url, headers=None, binary=False):
+SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def http_get(url, headers=None, binary=False, max_bytes=0):
     req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
-            data = r.read()
+            if binary and max_bytes:
+                data = r.read(max_bytes + 1)
+                if len(data) > max_bytes:
+                    raise ApiError("The file is too large.")
+            else:
+                data = r.read()
             return (data, r.headers.get("Content-Type", "")) if binary else json.loads(data.decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
@@ -145,9 +154,11 @@ SEARCH = {"wallhaven": search_wallhaven, "unsplash": search_unsplash, "pexels": 
 
 
 def fetch_thumb(provider, it, thumbdir):
+    if not SAFE_ID.match(str(it["id"])):
+        raise ValueError("bad id")
     path = os.path.join(thumbdir, f"{provider}_{it['id']}.jpg")
     if not os.path.exists(path):
-        data, _ = http_get(it["thumb"], binary=True)
+        data, _ = http_get(it["thumb"], binary=True, max_bytes=8 * 1024 * 1024)
         with open(path + ".part", "wb") as f:
             f.write(data)
         os.replace(path + ".part", path)
@@ -193,13 +204,16 @@ def search(provider, query, page, width, thumbdir, sort="", seed=""):
 
 
 def download(provider, pid, url, dl, dest):
+    if not SAFE_ID.match(str(pid)):
+        print("error: bad id")
+        return 1
     try:
         if provider == "unsplash" and dl:  # Unsplash asks apps to report each download
             try:
                 http_get(dl, {"Authorization": "Client-ID " + key_get("unsplash")})
             except ApiError:
                 pass
-        data, ctype = http_get(url, binary=True)
+        data, ctype = http_get(url, binary=True, max_bytes=64 * 1024 * 1024)
         ext = ".png" if "png" in ctype else ".webp" if "webp" in ctype else ".jpg"
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         path = dest + ext

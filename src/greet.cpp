@@ -1458,7 +1458,12 @@ int syncLook() {
     out += "\"fontWeightTitle\": " + num("fontWeightTitle", "550") + ",\n";
     out += "\"colorMode\": " + greetproto::jsonEscape(str("colorMode")) + ",\n";
     out += "\"uiBackground\": " + greetproto::jsonEscape(str("uiBackground")) + ",\n";
-    const std::string dimV = str("greetDim").empty() ? num("dim", "0.38") : str("greetDim");
+    std::string dimV = str("greetDim").empty() ? num("dim", "0.38") : str("greetDim");
+    {   // only a plain number in [0,1] may reach look.json (the greeter user reads it)
+        char* endp = nullptr;
+        const double d = std::strtod(dimV.c_str(), &endp);
+        dimV = (endp && *endp == '\0' && d >= 0.0 && d <= 1.0) ? dimV : "0.38";
+    }
     out += "\"greetDim\": " + dimV + ", \"dim\": " + dimV + ",\n";
     out += "\"greetUsers\": " + greetproto::jsonEscape(str("greetUsers").empty() ? "list" : str("greetUsers")) + ",\n";
     out += "\"greetNumlock\": " + num("greetNumlock", "true") + ", \"greetPower\": " + num("greetPower", "true") + ",\n";

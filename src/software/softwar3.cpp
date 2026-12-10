@@ -1,5 +1,5 @@
 // Softwar3: the software store of the shell. A window of its own (a separate program, like Play3r, Fil3s, T3xt, Imag3s and Vid3os): apps from Flathub,
-// packages of the pacman repositories and (when you switch it on in its settings) the AUR, found in one place, with their updates. No toolkit.
+// packages of the pacman repositories, of the Void Linux (xbps) repositories and (when you switch it on in its settings) the AUR, found in one place, with their updates. No toolkit.
 //   end4pC-softwar3     the window; the sources are chosen in its own Settings tab
 #include <cairo.h>
 #include <fcntl.h>
@@ -127,8 +127,8 @@ struct App {
     PageSlide slide;  // the change of page (Discover, Installed, Updates, Settings)
 
     // What the user chose (Settings tab, kept in softwar3.txt).
-    bool useFlatpak = true, usePacman = true, useAur = false, showFeatured = true;
-    bool haveFlatpak = false, havePacman = false;
+    bool useFlatpak = true, usePacman = true, useAur = false, showFeatured = true, useXbps = true;
+    bool haveFlatpak = false, havePacman = false, haveXbps = false;
     bool haveYay = false, haveParu = false;
     std::string aurHelperPreference = "auto";
     std::string aurHelper;  // active helper, empty when neither is available
@@ -136,11 +136,12 @@ struct App {
 
     // What the tools told us.
     std::vector<Pkg> catalog, flatpakInstalled, pacmanInstalled, aurInstalled, updFlatpak, updPacman, updAur;
-    std::vector<Pkg> pacmanCatalog, aurCatalog;
-    bool loadingPacmanCatalog = false, loadingAurCatalog = false;
+    std::vector<Pkg> xbpsInstalled, updXbps;
+    std::vector<Pkg> pacmanCatalog, aurCatalog, xbpsCatalog;
+    bool loadingPacmanCatalog = false, loadingAurCatalog = false, loadingXbpsCatalog = false;
     std::map<std::string, std::string> remoteInst;  // flatpak remote -> installation
-    bool loadingFlatpak = false, loadingPacman = false, loadingAur = false;
-    bool loadedFlatpak = false, loadedPacman = false, loadedAur = false;
+    bool loadingFlatpak = false, loadingPacman = false, loadingAur = false, loadingXbps = false;
+    bool loadedFlatpak = false, loadedPacman = false, loadedAur = false, loadedXbps = false;
     std::string updatesNote;
     // Searching.
     std::string query;
@@ -149,12 +150,12 @@ struct App {
     bool queryPending = false;
     uint64_t searchSerial = 0;
     std::string searchedQuery;
-    std::vector<Pkg> searchPacman, searchAur;
-    bool searchingPacman = false, searchingAur = false;
+    std::vector<Pkg> searchPacman, searchAur, searchXbps;
+    bool searchingPacman = false, searchingAur = false, searchingXbps = false;
 
     // What is shown.
     Tab tab = Tab::Discover;
-    int filter = 0;     // 0 all, 1 flatpak, 2 pacman, 3 aur
+    int filter = 0;     // 0 all, 1 flatpak, 2 pacman, 3 aur, 4 xbps
     int category = 0;
     std::vector<Pkg> shown;  // the packages of the cards drawn in this frame (a click on a card says which by its number)
     Elastic band;

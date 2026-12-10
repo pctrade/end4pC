@@ -1848,8 +1848,9 @@ void drawSide(Bar& bar) {
     BarInkScope inkScope(app);
     if (!app.avatarTried) loadAvatar(app);
     const int W = kSideBarW + static_cast<int>(bar.extra), H = static_cast<int>(bar.width);
-    hidpi::Frame frame;
-    if (!hidpi::begin(frame, W, H, bar.scale.factor(), "end4pC-buffer")) { std::perror("shm"); std::exit(1); }
+    hidpi::PopupBuffer frameBuf;
+    if (!frameBuf.begin(&bar.rendering, app.cfg.renderOptimizations, app.shm, W, H, bar.scale.factor(), "end4pC-buffer")) { std::perror("shm"); std::exit(1); }
+    hidpi::Frame& frame = frameBuf.pixels();
     cairo_t* cr = mkcr(frame.surface);
 
     if (notchLike(app.cfg.barStyle)) { sideLayout(bar); setBarRegion(bar); }
@@ -2282,16 +2283,15 @@ void drawSide(Bar& bar) {
     popWithShadow(cr, app);
     cairo_destroy(cr);
 
-    wl_buffer* buffer = hidpi::buffer(frame, app.shm);
+    wl_buffer* buffer = frameBuf.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, &bar);
     updateBlurRegion(app, bar.surface, bar.blur, W, H, [&](cairo_t* m) {
         cairo_matrix_t swap;
         cairo_matrix_init(&swap, 0, 1, 1, 0, 0, 0);
         cairo_set_matrix(m, &swap);
         drawBarBackground(m, bar);
     });
-    hidpi::present(bar.surface, buffer, frame, bar.scale);
+    frameBuf.present(&bar.rendering, bar.surface, buffer, bar.scale);
     refreshBarShadow(bar);
 }
 
@@ -2775,6 +2775,7 @@ void m3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout,
 }
 
 void draw(Bar& bar) {
+    HitMemoScope memoScope;
     if (!bar.configured || bar.width == 0) return;
     if (sideBar(*bar.app)) { drawSide(bar); return; }
     App& app = *bar.app;
@@ -2783,11 +2784,12 @@ void draw(Bar& bar) {
     if (notchLike(app.cfg.barStyle)) setBarRegion(bar);
 
     const int totalH = static_cast<int>(bar.height + bar.extra);
-    hidpi::Frame frame;
-    if (!hidpi::begin(frame, static_cast<int>(bar.width), totalH, bar.scale.factor(), "end4pC-buffer")) {
+    hidpi::PopupBuffer frameBuf;
+    if (!frameBuf.begin(&bar.rendering, app.cfg.renderOptimizations, app.shm, static_cast<int>(bar.width), totalH, bar.scale.factor(), "end4pC-buffer")) {
         std::perror("shm");
         std::exit(1);
     }
+    hidpi::Frame& frame = frameBuf.pixels();
     cairo_t* cr = mkcr(frame.surface);
 
     drawBarBackground(cr, bar);
@@ -3484,13 +3486,12 @@ void draw(Bar& bar) {
     popWithShadow(cr, app);
     cairo_destroy(cr);
 
-    wl_buffer* buffer = hidpi::buffer(frame, app.shm);
+    wl_buffer* buffer = frameBuf.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, &bar);
-    bar.buffer = buffer;
+    bar.buffer = frameBuf.slot ? nullptr : buffer;  // slot buffers are released through the slot listener, not destroyed
     updateBlurRegion(app, bar.surface, bar.blur, bar.width, totalH, [&](cairo_t* m) { drawBarBackground(m, bar); });
 
-    hidpi::present(bar.surface, buffer, frame, bar.scale);
+    frameBuf.present(&bar.rendering, bar.surface, buffer, bar.scale);
     refreshBarShadow(bar);
 }
 

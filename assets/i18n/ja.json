@@ -2396,6 +2396,7 @@
  "That name is not valid": "その名前は使用できません",
  "That package name is not valid": "パッケージ名が無効です",
  "That password does not open it": "そのパスワードでは開けません",
+ "That picture has an unusable id.": "That picture has an unusable id.",
  "That time has already passed.": "その時刻は既に過ぎています。",
  "The app opens on that workspace without taking you there.": "アプリはそのワークスペースで開きますが、そこへ移動はしません。",
  "The apps open now, each with its workspace. Choose the ones to add to the list.": "今開いているアプリと、それぞれのワークスペース。リストに追加するものを選んでください。",

@@ -190,7 +190,8 @@ std::string heroCachePath(const std::string& src) {
 }
 
 cairo_surface_t* loadThumbSurface(const std::string& file) {
-    GdkPixbuf* pb = gdk_pixbuf_new_from_file(file.c_str(), nullptr);
+    // Decode at tile size (2x for sharpness on scaled surfaces), never at the photo's full size.
+    GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(file.c_str(), kTileW * 2, kTileH * 2, FALSE, nullptr);
     if (!pb) return nullptr;
     cairo_surface_t* big = surfaceFromPixbuf(pb);
     const int bw = gdk_pixbuf_get_width(pb), bh = gdk_pixbuf_get_height(pb);
@@ -210,7 +211,7 @@ void startThumbJobs(App& app) {
     Selector& sel = app.sel;
     while (sel.inflight < 3 && !sel.jobs.empty() && g_thumbWrite >= 0) {
         const auto job = sel.jobs.front();
-        sel.jobs.erase(sel.jobs.begin());
+        sel.jobs.pop_front();
         const bool hero = job.second.size() > 9 && job.second.compare(job.second.size() - 9, 9, ".hero.png") == 0;
         const char* size = hero ? "1280x720" : "384x216";
         if (fork() == 0) {
@@ -220,8 +221,8 @@ void startThumbJobs(App& app) {
             dup2(nul, STDERR_FILENO);
             execlp("sh", "sh", "-c",
                    "mkdir -p \"$(dirname \"$2\")\" && case \"$1\" in"
-                   " *.[mM][pP]4|*.[wW][eE][bB][mM]|*.[mM][kK][vV]|*.[mM][oO][vV]) ffmpeg -nostdin -loglevel error -y -i \"$1\" -frames:v 1 -vf \"scale=${3%x*}:${3#*x}:force_original_aspect_ratio=increase,crop=${3%x*}:${3#*x}\" \"$2.tmp.png\" ;;"
-                   " *) magick \"$1[0]\" -thumbnail \"$3^\" -gravity center -extent \"$3\" \"$2.tmp.png\" ;; esac"
+                   " *.[mM][pP]4|*.[wW][eE][bB][mM]|*.[mM][kK][vV]|*.[mM][oO][vV]) timeout 30 ffmpeg -nostdin -loglevel error -y -max_pixels 67108864 -i \"$1\" -frames:v 1 -vf \"scale=${3%x*}:${3#*x}:force_original_aspect_ratio=increase,crop=${3%x*}:${3#*x}\" \"$2.tmp.png\" ;;"
+                   " *) timeout 30 magick -limit memory 256MiB -limit map 512MiB -limit disk 128MiB \"$1[0]\" -thumbnail \"$3^\" -gravity center -extent \"$3\" \"$2.tmp.png\" ;; esac"
                    " && mv \"$2.tmp.png\" \"$2\"; echo done",
                    "sh", job.first.c_str(), job.second.c_str(), size, nullptr);
             _exit(127);
@@ -230,19 +231,39 @@ void startThumbJobs(App& app) {
     }
 }
 
+constexpr size_t kMaxSelectorThumbs = 72;
+void selectorThumbUsed(Selector& sel, const std::string& path) {
+    auto& lru = sel.thumbLru;
+    if (const auto it = std::find(lru.begin(), lru.end(), path); it != lru.end()) lru.erase(it);
+    lru.push_back(path);
+}
+void selectorThumbStore(Selector& sel, const std::string& path, cairo_surface_t* surf) {
+    sel.thumbs[path] = surf;
+    selectorThumbUsed(sel, path);
+    while (sel.thumbs.size() > kMaxSelectorThumbs && !sel.thumbLru.empty()) {
+        const std::string old = sel.thumbLru.front();
+        sel.thumbLru.erase(sel.thumbLru.begin());
+        if (old == path) continue;
+        if (auto it = sel.thumbs.find(old); it != sel.thumbs.end()) {
+            if (it->second) cairo_surface_destroy(it->second);
+            sel.thumbs.erase(it);
+        }
+    }
+}
+
 cairo_surface_t* thumbFor(App& app, const std::string& path) {
     Selector& sel = app.sel;
-    if (auto it = sel.thumbs.find(path); it != sel.thumbs.end()) return it->second;
+    if (auto it = sel.thumbs.find(path); it != sel.thumbs.end()) { selectorThumbUsed(sel, path); return it->second; }
     if (isOnlineTile(path)) {
         const OnlineItem* oi = onlineItemFor(sel, path);
         cairo_surface_t* surf = oi ? loadThumbSurface(oi->thumb) : nullptr;
-        if (oi) sel.thumbs[path] = surf;
+        if (oi) selectorThumbStore(sel, path, surf);
         return surf;
     }
     const std::string file = thumbCachePath(path);
     if (access(file.c_str(), R_OK) == 0) {
         cairo_surface_t* surf = loadThumbSurface(file);
-        sel.thumbs[path] = surf;
+        selectorThumbStore(sel, path, surf);
         return surf;
     }
     if (sel.requested.insert(path).second) {
@@ -482,6 +503,10 @@ void onlineSaveKey(App& app) {
 
 void onlineDownload(App& app, const OnlineItem& it, bool apply, WallpaperDestination destination = {}) {
     Selector& sel = app.sel;
+    if (it.id.empty() || it.id.size() > 64 || it.id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) {
+        sel.onlineError = "That picture has an unusable id.";
+        return;
+    }
     const std::string tag = sel.onlineProvider + ":" + it.id;
     if (!sel.downloading.insert(tag).second) return;
     sel.onlineError.clear();
@@ -1462,6 +1487,7 @@ void closeSelector(App& app) {
     sel.configured = false;
     sel.anim = PopAnim{};
     sel.thumbs.clear();
+    sel.thumbLru.clear();
     sel.requested.clear();
     sel.jobs.clear();
     sel.allFiles.clear();

@@ -357,7 +357,9 @@ void onNotifClosed(void* d, zwlr_layer_surface_v1*) { closeNotifPopup(*static_ca
 const zwlr_layer_surface_v1_listener kNotifListener = {onNotifConfigure, onNotifClosed};
 
 cairo_surface_t* notifImageFromData(const NotifyRequest& r) {
+    if (r.imgW <= 0 || r.imgH <= 0 || r.imgW > 4096 || r.imgH > 4096 || r.imgRowstride < r.imgW * r.imgChannels) return nullptr;
     cairo_surface_t* src = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, r.imgW, r.imgH);
+    if (!surfOk(src)) { cairo_surface_destroy(src); return nullptr; }
     unsigned char* dst = cairo_image_surface_get_data(src);
     const int drs = cairo_image_surface_get_stride(src);
     for (int y = 0; y < r.imgH; y++) {
@@ -371,6 +373,7 @@ cairo_surface_t* notifImageFromData(const NotifyRequest& r) {
     }
     cairo_surface_mark_dirty(src);
     cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, kNotifIcon, kNotifIcon);
+    if (!surfOk(out)) { cairo_surface_destroy(src); cairo_surface_destroy(out); return nullptr; }
     cairo_t* cr = mkcr(out);
     const double scale = std::max(double(kNotifIcon) / r.imgW, double(kNotifIcon) / r.imgH);
     cairo_translate(cr, (kNotifIcon - r.imgW * scale) / 2.0, (kNotifIcon - r.imgH * scale) / 2.0);
@@ -441,6 +444,63 @@ void setDoNotDisturb(App& app, bool on) {
 void islandNotify(App& app, uint32_t id);
 void notifInvoke(App& app, uint32_t id, const std::string& key);
 
+// Notification history survives a shell restart (it used to live only in memory).
+std::string notifHistoryPath() { return stateDir() + "/notif-history.txt"; }
+std::string notifFieldEscape(const std::string& s) {
+    std::string out;
+    for (const char c : s) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '\t') out += "\\t";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else out += c;
+    }
+    return out;
+}
+std::string notifFieldUnescape(const std::string& s) {
+    std::string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] == '\\' && i + 1 < s.size()) {
+            const char e = s[++i];
+            out += e == 't' ? '\t' : e == 'n' ? '\n' : e == 'r' ? '\r' : e;
+        } else out += s[i];
+    }
+    return out;
+}
+void notifsSave(const App& app) {
+    std::filesystem::create_directories(stateDir());
+    const std::string tmp = notifHistoryPath() + ".tmp";
+    {
+        std::ofstream f(tmp);
+        for (const Notif& n : app.notifs)
+            f << n.time << '\t' << n.urgency << '\t' << notifFieldEscape(n.app) << '\t' << notifFieldEscape(n.summary) << '\t' << notifFieldEscape(n.body) << '\t' << notifFieldEscape(n.icon) << '\t' << notifFieldEscape(n.desktopEntry) << '\n';
+        f.flush();
+        if (!f.good()) { f.close(); unlink(tmp.c_str()); return; }
+    }
+    std::rename(tmp.c_str(), notifHistoryPath().c_str());
+}
+void notifsLoad(App& app) {
+    std::ifstream f(notifHistoryPath());
+    std::string line;
+    while (std::getline(f, line) && static_cast<int>(app.notifs.size()) < kNotifHistory) {
+        std::vector<std::string> parts;
+        std::stringstream ss(line);
+        for (std::string part; std::getline(ss, part, '\t');) parts.push_back(part);
+        if (parts.size() < 5) continue;
+        Notif n;
+        n.id = app.nextNotifId++;
+        n.time = std::atoll(parts[0].c_str());
+        n.urgency = std::atoi(parts[1].c_str());
+        n.app = notifFieldUnescape(parts[2]);
+        n.summary = notifFieldUnescape(parts[3]);
+        n.body = notifFieldUnescape(parts[4]);
+        if (parts.size() > 5) n.icon = notifFieldUnescape(parts[5]);
+        if (parts.size() > 6) n.desktopEntry = notifFieldUnescape(parts[6]);
+        n.popup = false;
+        app.notifs.push_back(std::move(n));
+    }
+}
+
 uint32_t onNotifyRequest(void*, const NotifyRequest* r) {
     App& app = *g_notifApp;
     Notif* n = r->replaces ? findNotif(app, r->replaces) : nullptr;
@@ -498,6 +558,7 @@ uint32_t onNotifyRequest(void*, const NotifyRequest* r) {
     if (app.panel.open()) drawNotifPanel(app);
     drawAll(app);
     if (inIsland) islandNotify(app, n->id);
+    notifsSave(app);
     return n->id;
 }
 

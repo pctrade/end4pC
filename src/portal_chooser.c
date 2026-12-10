@@ -155,7 +155,10 @@ static char* run_chooser(const Options* o, int save, const char* title) {
             ssize_t got;
             while ((got = read(fds[0], chunk, sizeof chunk)) > 0 || (got < 0 && errno == EINTR)) {
                 if (got <= 0) continue;
-                out = realloc(out, size + (size_t)got + 1);
+                if (size + (size_t)got > 1024 * 1024) break;  // a chooser answer is a few paths, never megabytes
+                char* grown = realloc(out, size + (size_t)got + 1);
+                if (!grown) { free(out); out = NULL; break; }
+                out = grown;
                 memcpy(out + size, chunk, (size_t)got);
                 size += (size_t)got;
                 out[size] = 0;
@@ -211,8 +214,23 @@ static int reply(sd_bus_message* m, unsigned response, char* chosen) {
     return rc;
 }
 
+static sd_bus* g_bus = NULL;
+
+// The FileChooser backend may only be driven by the xdg-desktop-portal frontend, never directly by an app.
+static int sender_is_portal(sd_bus_message* m) {
+    const char* sender = sd_bus_message_get_sender(m);
+    if (!sender || !g_bus) return 0;
+    sd_bus_creds* portal = NULL;
+    if (sd_bus_get_name_creds(g_bus, "org.freedesktop.portal.Desktop", SD_BUS_CREDS_UNIQUE_NAME, &portal) < 0) return 0;
+    const char* owner = NULL;
+    const int ok = sd_bus_creds_get_unique_name(portal, &owner) >= 0 && owner && strcmp(owner, sender) == 0;
+    sd_bus_creds_unref(portal);
+    return ok;
+}
+
 // Both methods are (handle, app id, parent window, title, options) -> (response, results).
 static int handle(sd_bus_message* m, int save) {
+    if (!sender_is_portal(m)) return reply(m, RESPONSE_FAILED, NULL);
     const char *handle_path, *app, *parent, *title;
     if (sd_bus_message_read(m, "osss", &handle_path, &app, &parent, &title) < 0) return reply(m, RESPONSE_FAILED, NULL);
     Options options = {0};
@@ -291,6 +309,7 @@ static const sd_bus_vtable manager_vtable[] = {
 int main(void) {
     sd_bus* bus = NULL;
     if (sd_bus_open_user(&bus) < 0) return 1;
+    g_bus = bus;
     if (sd_bus_add_object_vtable(bus, NULL, OBJECT, INTERFACE, vtable, NULL) < 0 ||
         sd_bus_add_object_vtable(bus, NULL, FM_OBJECT, FM_INTERFACE, manager_vtable, NULL) < 0) {
         sd_bus_unref(bus);

@@ -13,7 +13,7 @@
 
 namespace sw {
 
-enum class Source { Flatpak = 0, Pacman = 1, Aur = 2 };
+enum class Source { Flatpak = 0, Pacman = 1, Aur = 2, Xbps = 3 };
 
 struct Pkg {
     Source src = Source::Flatpak;
@@ -152,6 +152,123 @@ inline std::vector<Pkg> parsePacmanInfo(const std::string& out, bool installed) 
         }
     }
     flush();
+    return v;
+}
+
+// ---- xbps (Void Linux) ---------------------------------------------------------------------------------------------------------------
+// An xbps pkgver is "name-version_revision" ("libsigc++-2.12.1_1"): the version is what follows the last dash that is
+// followed by a digit (a name may itself contain dashes and digits, like ntfs-3g).
+inline bool xbpsNameVersion(const std::string& pkgver, std::string& name, std::string& version) {
+    for (size_t i = pkgver.size(); i-- > 0;)
+        if (pkgver[i] == '-' && i + 1 < pkgver.size() && std::isdigit(static_cast<unsigned char>(pkgver[i + 1]))) {
+            name = pkgver.substr(0, i);
+            version = pkgver.substr(i + 1);
+            return validPackageName(name) && !version.empty();
+        }
+    return false;
+}
+// The repository of an xbps package is a URL ("https://repo-default.voidlinux.org/current/multilib"): the last part is its name.
+inline std::string xbpsRepoName(std::string url) {
+    while (!url.empty() && url.back() == '/') url.pop_back();
+    const size_t slash = url.find_last_of('/');
+    return slash == std::string::npos ? url : url.substr(slash + 1);
+}
+
+// `xbps-query -R -s word`:   [*] firefox-115.0_1 Mozilla Firefox web browser   ([-] when not installed)
+inline std::vector<Pkg> parseXbpsSearch(const std::string& out) {
+    std::vector<Pkg> v;
+    for (const std::string& l : lines(out)) {
+        std::istringstream in(l);
+        std::string mark, pkgver;
+        if (!(in >> mark >> pkgver) || (mark != "[*]" && mark != "[-]")) continue;
+        Pkg p;
+        p.src = Source::Xbps;
+        if (!xbpsNameVersion(pkgver, p.id, p.version)) continue;
+        p.name = p.id;
+        p.installed = mark == "[*]";
+        std::getline(in, p.summary);
+        p.summary = trim(p.summary);
+        v.push_back(std::move(p));
+    }
+    return v;
+}
+
+// `xbps-query -l`:   ii firefox-115.0_1 Mozilla Firefox web browser   (state ii installed, uu unpacked)
+inline std::vector<Pkg> parseXbpsInstalled(const std::string& out) {
+    std::vector<Pkg> v;
+    for (const std::string& l : lines(out)) {
+        std::istringstream in(l);
+        std::string state, pkgver;
+        if (!(in >> state >> pkgver) || (state != "ii" && state != "uu")) continue;
+        Pkg p;
+        p.src = Source::Xbps;
+        if (!xbpsNameVersion(pkgver, p.id, p.version)) continue;
+        p.name = p.id;
+        p.installed = true;
+        std::getline(in, p.summary);
+        p.summary = trim(p.summary);
+        v.push_back(std::move(p));
+    }
+    return v;
+}
+
+// `xbps-query -S pkg` / `xbps-query -R -S pkg`: lines "key: value" with the property names (pkgname, pkgver, short_desc,
+// homepage, license, maintainer, repository, installed_size, filename-size); run_depends is a list on the lines after it.
+inline std::vector<Pkg> parseXbpsInfo(const std::string& out, bool installed) {
+    Pkg p;
+    p.src = Source::Xbps;
+    p.installed = installed;
+    std::string listKey;
+    for (const std::string& l : lines(out)) {
+        if (!l.empty() && (l[0] == ' ' || l[0] == '\t')) {  // an item of the list above
+            if (listKey == "run_depends") p.depends.push_back(trim(l));
+            continue;
+        }
+        listKey.clear();
+        const size_t c = l.find(':');
+        if (c == std::string::npos) continue;
+        const std::string key = trim(l.substr(0, c)), val = trim(l.substr(c + 1));
+        if (key == "pkgname") p.id = p.name = val;
+        else if (key == "pkgver") { std::string n, v; if (xbpsNameVersion(val, n, v)) { if (p.id.empty()) p.id = p.name = n; p.version = v; } }
+        else if (key == "short_desc") p.summary = val;
+        else if (key == "homepage") p.url = val;
+        else if (key == "license") p.license = val;
+        else if (key == "maintainer") p.maintainer = val;
+        else if (key == "repository") p.origin = xbpsRepoName(val);
+        else if (key == "installed_size") p.installedSize = val;
+        else if (key == "filename-size") p.downloadSize = val;
+        else if (key == "run_depends") listKey = key;
+    }
+    return validPackageName(p.id) ? std::vector<Pkg>{std::move(p)} : std::vector<Pkg>();
+}
+
+// What `xbps-install -Mun` (a dry run update) prints, in both spellings xbps has used:
+//   new (>= 0.60):  firefox-115.0_1 update x86_64 https://repo-default.voidlinux.org/current 12345 6789
+//   old:            Name Action Version New version Download size / firefox update 114.0_1 115.0_1 812KiB
+inline std::vector<Pkg> parseXbpsUpdates(const std::string& out) {
+    std::vector<Pkg> v;
+    std::map<std::string, bool> seen;
+    auto digits = [](const std::string& s) { return !s.empty() && s.find_first_not_of("0123456789") == std::string::npos; };
+    for (const std::string& l : lines(out)) {
+        std::istringstream in(l);
+        std::vector<std::string> w;
+        for (std::string t; in >> t;) w.push_back(t);
+        if (w.size() < 4 || w[1] != "update") continue;
+        Pkg p;
+        p.src = Source::Xbps;
+        p.installed = p.update = true;
+        if (w.size() >= 6 && digits(w[4]) && digits(w[5]) && xbpsNameVersion(w[0], p.id, p.newVersion)) {
+            p.origin = xbpsRepoName(w[3]);
+        } else if (validPackageName(w[0])) {
+            p.id = p.name = w[0];
+            p.version = w[2];
+            p.newVersion = w[3];
+        } else continue;
+        p.name = p.id;
+        if (seen[p.id]) continue;
+        seen[p.id] = true;
+        v.push_back(std::move(p));
+    }
     return v;
 }
 

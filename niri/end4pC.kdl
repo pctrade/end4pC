@@ -5,7 +5,7 @@
 // Check the file with: niri validate   (after the include line is in place)
 
 // Start the shell with the session. `end4pC run` does nothing when it is already running.
-spawn-at-startup "sh" "-c" "$HOME/.config/end4pC/build/end4pC run"
+spawn-at-startup "sh" "-c" "$HOME/.config/end4pC/scripts/watchdog.sh"
 
 // No layer rules for blur here. The shell asks niri for the blur itself (ext-background-effect-v1) and tells it the exact shape
 // each surface paints (the bar, the launcher, the selector, the panels, the dock, the popups): nothing else is blurred. A

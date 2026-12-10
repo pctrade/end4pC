@@ -6,6 +6,7 @@
 #include "tools_tabs.h"
 #include "elastic.h"
 #include "i18n.h"
+#include "jsonmini.h"
 #include "oled.h"
 #include "units.h"
 #include <arpa/inet.h>
@@ -118,21 +119,7 @@ time_t mtimeOf(const std::string& path) {
 }
 
 bool jsonValue(const std::string& text, const std::string& key, std::string& out) {
-    const size_t k = text.find("\"" + key + "\"");
-    const size_t colon = k == std::string::npos ? k : text.find(':', k);
-    if (colon == std::string::npos) return false;
-    size_t i = colon + 1;
-    while (i < text.size() && (text[i] == ' ' || text[i] == '\n')) i++;
-    if (i < text.size() && text[i] == '"') {
-        const size_t e = text.find('"', i + 1);
-        if (e == std::string::npos) return false;
-        out = text.substr(i + 1, e - i - 1);
-        return true;
-    }
-    size_t e = i;
-    while (e < text.size() && (std::isdigit(static_cast<unsigned char>(text[e])) || text[e] == '-')) e++;
-    out = text.substr(i, e - i);
-    return true;
+    return jsonmini::field(text, key.c_str(), out);
 }
 
 enum class Cursor { Default, Pointer, Text };

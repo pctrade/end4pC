@@ -242,7 +242,7 @@ void closeSwitcher(App& app) {
     app.onSw = false;
     app.cursorShape = -1;
     updateCursor(app);
-    if (!dir.empty()) runDetached({"bash", "-c", ("rm -rf '" + dir + "'").c_str()});
+    if (!dir.empty()) { std::error_code ec; std::filesystem::remove_all(dir, ec); }  // argv-free: a quote in the path cannot break out
     malloc_trim(0);
 }
 

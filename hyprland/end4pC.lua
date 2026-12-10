@@ -171,9 +171,9 @@ do
 end
 -- (Loaded after the rules of the shell's own windows above: the last rule that matches wins, so a rule made here can change what they set, like the blur.)
 
--- Start the shell with the session.
+-- Start the shell with the session, under its watchdog (scripts/watchdog.sh restarts it after a crash).
 hl.on("hyprland.start", function()
-    hl.exec_cmd(os.getenv("HOME") .. "/.config/end4pC/build/end4pC")
+    hl.exec_cmd(os.getenv("HOME") .. "/.config/end4pC/scripts/watchdog.sh")
 end)
 
 -- Power menu (overlay with lock, logout, suspend, shutdown, hibernate, reboot).

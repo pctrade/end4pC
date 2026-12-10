@@ -155,31 +155,11 @@ bool readIntKey(const std::string& text, const char* key, int& out) {
 }
 
 bool readStringKey(const std::string& text, const char* key, std::string& out) {
-    const size_t k = text.find(std::string("\"") + key + "\"");
-    if (k == std::string::npos) return false;
-    const size_t colon = text.find(':', k);
-    const size_t q1 = colon == std::string::npos ? colon : text.find('"', colon);
-    const size_t q2 = q1 == std::string::npos ? q1 : text.find('"', q1 + 1);
-    if (q2 == std::string::npos) return false;
-    out = text.substr(q1 + 1, q2 - q1 - 1);
-    return true;
+    return jsonmini::field(text, key, out);
 }
 
 bool readStringArray(const std::string& text, const char* key, std::vector<std::string>& out, size_t from = 0) {
-    const size_t k = text.find(std::string("\"") + key + "\"", from);
-    if (k == std::string::npos) return false;
-    const size_t open = text.find('[', k), close = text.find(']', k);
-    if (open == std::string::npos || close == std::string::npos || close < open) return false;
-    std::vector<std::string> items;
-    size_t pos = open;
-    while ((pos = text.find('"', pos)) != std::string::npos && pos < close) {
-        const size_t end = text.find('"', pos + 1);
-        if (end == std::string::npos || end > close) break;
-        items.push_back(text.substr(pos + 1, end - pos - 1));
-        pos = end + 1;
-    }
-    out = std::move(items);
-    return true;
+    return jsonmini::arrayField(text, key, out, from);
 }
 
 bool validIconStyle(const std::string& v) {
@@ -377,6 +357,7 @@ Config sanitized(Config c) {
     c.batteryLow = std::clamp(c.batteryLow, 5, 50);
     c.batteryCritical = std::clamp(c.batteryCritical, 1, 20);
     c.batteryNotify = std::clamp(c.batteryNotify, 0, 1);
+    c.batterySaver = std::clamp(c.batterySaver, 0, 1);
     c.resCpu = std::clamp(c.resCpu, 0, 1);
     c.resRam = std::clamp(c.resRam, 0, 1);
     c.resTemp = std::clamp(c.resTemp, 0, 1);
@@ -705,6 +686,7 @@ bool loadConfig(App& app) {
         readIntKey(t, "batteryLow", next.batteryLow);
         readIntKey(t, "batteryCritical", next.batteryCritical);
         readIntKey(t, "batteryNotify", next.batteryNotify);
+        readIntKey(t, "batterySaver", next.batterySaver);
         readIntKey(t, "resCpu", next.resCpu);
         readIntKey(t, "resRam", next.resRam);
         readIntKey(t, "resTemp", next.resTemp);
@@ -789,12 +771,17 @@ std::vector<std::string> splitList(const std::string& v, char sep) {
 
 std::string joinQuoted(const std::vector<std::string>& v) {
     std::string out;
-    for (size_t i = 0; i < v.size(); i++) out += (i ? ", \"" : "\"") + v[i] + "\"";
+    for (size_t i = 0; i < v.size(); i++) out += (i ? ", \"" : "\"") + jsonEscape(v[i]) + "\"";
     return out;
 }
 
 void saveConfig(const App& app) {
-    const std::string tmp = configPath() + ".tmp";
+    std::string tmpl = configPath() + ".tmpXXXXXX";
+    const int tmpFd = mkstemp(tmpl.data());
+    if (tmpFd < 0) return;
+    close(tmpFd);
+    const std::string tmp = tmpl;
+    bool ok = false;
     {
         std::ofstream f(tmp);
         f << "{\n"
@@ -806,18 +793,18 @@ void saveConfig(const App& app) {
           << "  \"fakeRounding\": " << app.cfg.fakeRounding << ",\n"
           << "  \"unlockKeyring\": " << app.cfg.unlockKeyring << ",\n"
           << "  \"lockPlayer\": " << app.cfg.lockPlayer << ",\n"
-          << "  \"lockScreens\": \"" << app.cfg.lockScreens << "\",\n"
+          << "  \"lockScreens\": \"" << jsonEscape(app.cfg.lockScreens) << "\",\n"
           << "  \"lockVideo\": " << app.cfg.lockVideo << ",\n"
           << "  \"videoPauseFullscreen\": " << app.cfg.videoPauseFullscreen << ",\n"
           << "  \"videoPauseBattery\": " << app.cfg.videoPauseBattery << ",\n"
           << "  \"barFollowsFrame\": " << app.cfg.barFollowsFrame << ",\n"
-          << "  \"frameColor\": \"" << app.cfg.frameColor << "\",\n"
+          << "  \"frameColor\": \"" << jsonEscape(app.cfg.frameColor) << "\",\n"
           << "  \"lockOnStart\": " << app.cfg.lockOnStart << ",\n"
           << "  \"fakeRoundingSize\": " << app.cfg.fakeRoundingSize << ",\n"
           << "  \"centeredWallpaper\": " << app.cfg.centeredWallpaper << ",\n"
           << "  \"centeredWallpaperSize\": " << app.cfg.centeredWallpaperSize << ",\n"
-          << "  \"centeredWallpaperShape\": \"" << app.cfg.centeredWallpaperShape << "\",\n"
-          << "  \"centeredWallpaperColor\": \"" << app.cfg.centeredWallpaperColor << "\",\n"
+          << "  \"centeredWallpaperShape\": \"" << jsonEscape(app.cfg.centeredWallpaperShape) << "\",\n"
+          << "  \"centeredWallpaperColor\": \"" << jsonEscape(app.cfg.centeredWallpaperColor) << "\",\n"
           << "  \"collage\": " << app.cfg.collage << ",\n"
           << "  \"collageGap\": " << app.cfg.collageGap << ",\n"
           << "  \"collageMargin\": " << app.cfg.collageMargin << ",\n"
@@ -833,22 +820,22 @@ void saveConfig(const App& app) {
           << "  \"recordDesktop\": " << app.cfg.recordDesktop << ",\n"
           << "  \"recordFps\": " << app.cfg.recordFps << ",\n"
           << "  \"recordEditorCompatible\": " << app.cfg.recordEditorCompatible << ",\n"
-          << "  \"screenshotDir\": \"" << app.cfg.screenshotDir << "\",\n"
-          << "  \"recordDir\": \"" << app.cfg.recordDir << "\",\n"
+          << "  \"screenshotDir\": \"" << jsonEscape(app.cfg.screenshotDir) << "\",\n"
+          << "  \"recordDir\": \"" << jsonEscape(app.cfg.recordDir) << "\",\n"
           << "  \"notificationTimeout\": " << app.cfg.notificationTimeout << ",\n"
           << "  \"notificationAppIcons\": " << app.cfg.notificationAppIcons << ",\n"
           << "  \"conflictCheck\": " << app.cfg.conflictCheck << ",\n"
           << "  \"overviewBackground\": " << app.cfg.overviewBackground << ",\n"
           << "  \"overviewLive\": " << app.cfg.overviewLive << ",\n"
           << "  \"overviewLauncher\": " << app.cfg.overviewLauncher << ",\n"
-          << "  \"switcherStyle\": \"" << app.cfg.switcherStyle << "\",\n"
-          << "  \"overviewIcon\": \"" << app.cfg.overviewIcon << "\",\n"
-          << "  \"overviewPlacement\": \"" << app.cfg.overviewPlacement << "\",\n"
-          << "  \"overviewPosition\": \"" << app.cfg.overviewPosition << "\",\n"
+          << "  \"switcherStyle\": \"" << jsonEscape(app.cfg.switcherStyle) << "\",\n"
+          << "  \"overviewIcon\": \"" << jsonEscape(app.cfg.overviewIcon) << "\",\n"
+          << "  \"overviewPlacement\": \"" << jsonEscape(app.cfg.overviewPlacement) << "\",\n"
+          << "  \"overviewPosition\": \"" << jsonEscape(app.cfg.overviewPosition) << "\",\n"
           << "  \"mediaMuteBadge\": " << app.cfg.mediaMuteBadge << ",\n"
-          << "  \"mediaHorizontalStyle\": " << "\"" << app.cfg.mediaHorizontalStyle << "\"" << ",\n"
-          << "  \"mediaPopupPosition\": " << "\"" << app.cfg.mediaPopupPosition << "\"" << ",\n"
-          << "  \"mediaClickPopupPosition\": " << "\"" << app.cfg.mediaClickPopupPosition << "\"" << ",\n"
+          << "  \"mediaHorizontalStyle\": " << "\"" << jsonEscape(app.cfg.mediaHorizontalStyle) << "\"" << ",\n"
+          << "  \"mediaPopupPosition\": " << "\"" << jsonEscape(app.cfg.mediaPopupPosition) << "\"" << ",\n"
+          << "  \"mediaClickPopupPosition\": " << "\"" << jsonEscape(app.cfg.mediaClickPopupPosition) << "\"" << ",\n"
           << "  \"mediaAlways\": " << app.cfg.mediaAlways << ",\n"
           << "  \"privacyAlways\": " << app.cfg.privacyAlways << ",\n"
           << "  \"privacyMic\": " << app.cfg.privacyMic << ",\n"
@@ -861,7 +848,7 @@ void saveConfig(const App& app) {
           << "  \"sideBarSpacing\": " << app.cfg.sideBarSpacing << ",\n"
           << "  \"animEnabled\": " << app.cfg.animEnabled << ",\n"
           << "  \"animSpeed\": " << app.cfg.animSpeed << ",\n"
-          << "  \"animStyle\": \"" << app.cfg.animStyle << "\",\n"
+          << "  \"animStyle\": \"" << jsonEscape(app.cfg.animStyle) << "\",\n"
           << "  \"hotCorners\": " << app.cfg.hotCorners << ",\n"
           << "  \"hotCornerWidth\": " << app.cfg.hotCornerWidth << ",\n"
           << "  \"hotCornerHeight\": " << app.cfg.hotCornerHeight << ",\n"
@@ -872,45 +859,45 @@ void saveConfig(const App& app) {
           << "  \"updatesFlatpak\": " << app.cfg.updatesFlatpak << ",\n"
           << "  \"updatesInterval\": " << app.cfg.updatesInterval << ",\n"
           << "  \"updatesMinShow\": " << app.cfg.updatesMinShow << ",\n"
-          << "  \"barPosition\": \"" << app.cfg.barPosition << "\",\n"
-          << "  \"barScreens\": \"" << app.cfg.barScreens << "\",\n"
-          << "  \"widgetScreen\": \"" << app.cfg.widgetScreen << "\",\n"
-          << "  \"barStyle\": \"" << app.cfg.barStyle << "\",\n"
-          << "  \"workspaceNumbers\": \"" << app.cfg.workspaceNumbers << "\",\n"
+          << "  \"barPosition\": \"" << jsonEscape(app.cfg.barPosition) << "\",\n"
+          << "  \"barScreens\": \"" << jsonEscape(app.cfg.barScreens) << "\",\n"
+          << "  \"widgetScreen\": \"" << jsonEscape(app.cfg.widgetScreen) << "\",\n"
+          << "  \"barStyle\": \"" << jsonEscape(app.cfg.barStyle) << "\",\n"
+          << "  \"workspaceNumbers\": \"" << jsonEscape(app.cfg.workspaceNumbers) << "\",\n"
           << "  \"dynamicIsland\": " << app.cfg.dynamicIsland << ",\n"
           << "  \"islandClick\": " << app.cfg.islandClick << ",\n"
-          << "  \"groupStyle\": \"" << app.cfg.groupStyle << "\",\n"
-          << "  \"lockAnimation\": \"" << app.cfg.lockAnimation << "\",\n"
-          << "  \"lockAnimationPace\": \"" << app.cfg.lockAnimationPace << "\",\n"
+          << "  \"groupStyle\": \"" << jsonEscape(app.cfg.groupStyle) << "\",\n"
+          << "  \"lockAnimation\": \"" << jsonEscape(app.cfg.lockAnimation) << "\",\n"
+          << "  \"lockAnimationPace\": \"" << jsonEscape(app.cfg.lockAnimationPace) << "\",\n"
           << "  \"groupSpacing\": " << app.cfg.groupSpacing << ",\n"
-          << "  \"groupColor\": \"" << app.cfg.groupColor << "\",\n"
-          << "  \"groupFree\": \"" << app.cfg.groupFree << "\",\n"
-          << "  \"islandView\": \"" << app.cfg.islandView << "\",\n"
-          << "  \"specialWorkspaceIndicator\": \"" << app.cfg.specialWorkspaceIndicator << "\",\n"
-          << "  \"specialWorkspacePlacement\": \"" << app.cfg.specialWorkspacePlacement << "\",\n"
-          << "  \"workspaceStyle\": \"" << app.cfg.workspaceStyle << "\",\n"
-          << "  \"colorScheme\": \"" << app.cfg.colorScheme << "\",\n"
-          << "  \"colorMode\": \"" << app.cfg.colorMode << "\",\n"
-          << "  \"wallpaperDir\": \"" << app.cfg.wallpaperDir << "\",\n"
-          << "  \"videoDir\": \"" << app.cfg.videoDir << "\",\n"
-          << "  \"selectorFolders\": \"" << app.cfg.selectorFolders << "\",\n"
-          << "  \"wallpaperTransition\": \"" << app.cfg.wallpaperTransition << "\",\n"
+          << "  \"groupColor\": \"" << jsonEscape(app.cfg.groupColor) << "\",\n"
+          << "  \"groupFree\": \"" << jsonEscape(app.cfg.groupFree) << "\",\n"
+          << "  \"islandView\": \"" << jsonEscape(app.cfg.islandView) << "\",\n"
+          << "  \"specialWorkspaceIndicator\": \"" << jsonEscape(app.cfg.specialWorkspaceIndicator) << "\",\n"
+          << "  \"specialWorkspacePlacement\": \"" << jsonEscape(app.cfg.specialWorkspacePlacement) << "\",\n"
+          << "  \"workspaceStyle\": \"" << jsonEscape(app.cfg.workspaceStyle) << "\",\n"
+          << "  \"colorScheme\": \"" << jsonEscape(app.cfg.colorScheme) << "\",\n"
+          << "  \"colorMode\": \"" << jsonEscape(app.cfg.colorMode) << "\",\n"
+          << "  \"wallpaperDir\": \"" << jsonEscape(app.cfg.wallpaperDir) << "\",\n"
+          << "  \"videoDir\": \"" << jsonEscape(app.cfg.videoDir) << "\",\n"
+          << "  \"selectorFolders\": \"" << jsonEscape(app.cfg.selectorFolders) << "\",\n"
+          << "  \"wallpaperTransition\": \"" << jsonEscape(app.cfg.wallpaperTransition) << "\",\n"
           << "  \"wallpaperTransitionMs\": " << app.cfg.wallpaperTransitionMs << ",\n"
           << "  \"wallpaperGpuTransitions\": " << app.cfg.renderOptimizations << ",\n"
           << "  \"perMonitorWallpapers\": " << app.cfg.perMonitorWallpapers << ",\n"
-          << "  \"wallpaperPrimaryMonitor\": \"" << app.cfg.wallpaperPrimaryMonitor << "\",\n"
+          << "  \"wallpaperPrimaryMonitor\": \"" << jsonEscape(app.cfg.wallpaperPrimaryMonitor) << "\",\n"
           << "  \"wallpaperAuto\": " << app.cfg.wallpaperAuto << ",\n"
           << "  \"wallpaperAutoFavs\": " << app.cfg.wallpaperAutoFavs << ",\n"
           << "  \"wallpaperAutoMin\": " << app.cfg.wallpaperAutoMin << ",\n"
-          << "  \"selectorShape\": \"" << app.cfg.selectorShape << "\",\n"
-          << "  \"notificationShape\": \"" << app.cfg.notificationShape << "\",\n"
-          << "  \"preferredPlayer\": \"" << app.cfg.preferredPlayer << "\",\n"
-          << "  \"terminal\": \"" << app.cfg.terminal << "\",\n"
-          << "  \"worldClocks\": \"" << app.cfg.worldClocks << "\",\n"
-          << "  \"searchEngine\": \"" << app.cfg.searchEngine << "\",\n"
-          << "  \"weatherCity\": \"" << app.cfg.weatherCity << "\",\n"
-          << "  \"scoreOdds\": \"" << app.cfg.scoreOdds << "\",\n"
-          << "  \"scoreSite\": \"" << app.cfg.scoreSite << "\",\n"
+          << "  \"selectorShape\": \"" << jsonEscape(app.cfg.selectorShape) << "\",\n"
+          << "  \"notificationShape\": \"" << jsonEscape(app.cfg.notificationShape) << "\",\n"
+          << "  \"preferredPlayer\": \"" << jsonEscape(app.cfg.preferredPlayer) << "\",\n"
+          << "  \"terminal\": \"" << jsonEscape(app.cfg.terminal) << "\",\n"
+          << "  \"worldClocks\": \"" << jsonEscape(app.cfg.worldClocks) << "\",\n"
+          << "  \"searchEngine\": \"" << jsonEscape(app.cfg.searchEngine) << "\",\n"
+          << "  \"weatherCity\": \"" << jsonEscape(app.cfg.weatherCity) << "\",\n"
+          << "  \"scoreOdds\": \"" << jsonEscape(app.cfg.scoreOdds) << "\",\n"
+          << "  \"scoreSite\": \"" << jsonEscape(app.cfg.scoreSite) << "\",\n"
           << "  \"weatherInterval\": " << app.cfg.weatherInterval << ",\n"
           << "  \"weatherTheme\": " << app.cfg.weatherTheme << ",\n"
           << "  \"materialIcons\": " << app.cfg.materialIcons << ",\n"
@@ -918,9 +905,9 @@ void saveConfig(const App& app) {
           << "  \"fontWeightText\": " << app.cfg.fontWeightText << ",\n"
           << "  \"fontWeightTitle\": " << app.cfg.fontWeightTitle << ",\n"
           << "  \"launcherFiles\": " << app.cfg.launcherFiles << ",\n"
-          << "  \"notificationPosition\": \"" << app.cfg.notificationPosition << "\",\n"
-          << "  \"notificationPanelPosition\": \"" << app.cfg.notificationPanelPosition << "\",\n"
-          << "  \"controlCenterShortcutPosition\": \"" << app.cfg.controlCenterShortcutPosition << "\",\n"
+          << "  \"notificationPosition\": \"" << jsonEscape(app.cfg.notificationPosition) << "\",\n"
+          << "  \"notificationPanelPosition\": \"" << jsonEscape(app.cfg.notificationPanelPosition) << "\",\n"
+          << "  \"controlCenterShortcutPosition\": \"" << jsonEscape(app.cfg.controlCenterShortcutPosition) << "\",\n"
           << "  \"clock24\": " << app.cfg.clock24 << ",\n"
           << "  \"clockDate\": " << app.cfg.clockDate << ",\n"
           << "  \"workspaceApps\": " << app.cfg.workspaceApps << ",\n"
@@ -929,16 +916,17 @@ void saveConfig(const App& app) {
           << "  \"templateGtk\": " << app.cfg.templateGtk << ",\n"
           << "  \"templateKde\": " << app.cfg.templateKde << ",\n"
           << "  \"templateFoot\": " << app.cfg.templateFoot << ",\n"
-          << "  \"barClock\": \"" << app.cfg.barClock << "\",\n"
-          << "  \"fontFamily\": \"" << app.cfg.fontFamily << "\",\n"
-          << "  \"widgetStyles\": \"" << app.cfg.widgetStyles << "\",\n"
-          << "  \"sideWidgetStyles\": \"" << app.cfg.sideWidgetStyles << "\",\n"
-          << "  \"language\": \"" << app.cfg.language << "\",\n"
+          << "  \"barClock\": \"" << jsonEscape(app.cfg.barClock) << "\",\n"
+          << "  \"fontFamily\": \"" << jsonEscape(app.cfg.fontFamily) << "\",\n"
+          << "  \"widgetStyles\": \"" << jsonEscape(app.cfg.widgetStyles) << "\",\n"
+          << "  \"sideWidgetStyles\": \"" << jsonEscape(app.cfg.sideWidgetStyles) << "\",\n"
+          << "  \"language\": \"" << jsonEscape(app.cfg.language) << "\",\n"
           << "  \"volumeMax\": " << app.cfg.volumeMax << ",\n"
           << "  \"volumeStep\": " << app.cfg.volumeStep << ",\n"
           << "  \"batteryLow\": " << app.cfg.batteryLow << ",\n"
           << "  \"batteryCritical\": " << app.cfg.batteryCritical << ",\n"
           << "  \"batteryNotify\": " << app.cfg.batteryNotify << ",\n"
+          << "  \"batterySaver\": " << app.cfg.batterySaver << ",\n"
           << "  \"resCpu\": " << app.cfg.resCpu << ",\n"
           << "  \"resRam\": " << app.cfg.resRam << ",\n"
           << "  \"resTemp\": " << app.cfg.resTemp << ",\n"
@@ -949,43 +937,43 @@ void saveConfig(const App& app) {
           << "  \"resWarnMem\": " << app.cfg.resWarnMem << ",\n"
           << "  \"resWarnSwap\": " << app.cfg.resWarnSwap << ",\n"
           << "  \"resWarnCpu\": " << app.cfg.resWarnCpu << ",\n"
-          << "  \"resStyle\": \"" << app.cfg.resStyle << "\",\n"
-          << "  \"dividerStyle\": \"" << app.cfg.dividerStyle << "\",\n"
-          << "  \"dividerLooks\": \"" << app.cfg.dividerLooks << "\",\n"
-          << "  \"groupLooks\": \"" << app.cfg.groupLooks << "\",\n"
+          << "  \"resStyle\": \"" << jsonEscape(app.cfg.resStyle) << "\",\n"
+          << "  \"dividerStyle\": \"" << jsonEscape(app.cfg.dividerStyle) << "\",\n"
+          << "  \"dividerLooks\": \"" << jsonEscape(app.cfg.dividerLooks) << "\",\n"
+          << "  \"groupLooks\": \"" << jsonEscape(app.cfg.groupLooks) << "\",\n"
           << "  \"aiClaude\": " << app.cfg.aiClaude << ",\n"
           << "  \"aiCodex\": " << app.cfg.aiCodex << ",\n"
           << "  \"aiCodexResets\": " << app.cfg.aiCodexResets << ",\n"
-          << "  \"aiCodexPercent\": \"" << app.cfg.aiCodexPercent << "\",\n"
-          << "  \"aiCodexWindow\": \"" << app.cfg.aiCodexWindow << "\",\n"
-          << "  \"aiCodexResetFormat\": \"" << app.cfg.aiCodexResetFormat << "\",\n"
+          << "  \"aiCodexPercent\": \"" << jsonEscape(app.cfg.aiCodexPercent) << "\",\n"
+          << "  \"aiCodexWindow\": \"" << jsonEscape(app.cfg.aiCodexWindow) << "\",\n"
+          << "  \"aiCodexResetFormat\": \"" << jsonEscape(app.cfg.aiCodexResetFormat) << "\",\n"
           << "  \"aiTokenLimit\": " << app.cfg.aiTokenLimit << ",\n"
-          << "  \"clockStyle\": \"" << app.cfg.clockStyle << "\",\n"
-          << "  \"theme\": \"" << app.cfg.theme << "\",\n"
-          << "  \"quickActions\": \"" << app.cfg.quickActions << "\",\n"
-          << "  \"hiddenToolsTabs\": \"" << app.cfg.hiddenToolsTabs << "\",\n"
-          << "  \"toolsTabOrder\": \"" << app.cfg.toolsTabOrder << "\",\n"
+          << "  \"clockStyle\": \"" << jsonEscape(app.cfg.clockStyle) << "\",\n"
+          << "  \"theme\": \"" << jsonEscape(app.cfg.theme) << "\",\n"
+          << "  \"quickActions\": \"" << jsonEscape(app.cfg.quickActions) << "\",\n"
+          << "  \"hiddenToolsTabs\": \"" << jsonEscape(app.cfg.hiddenToolsTabs) << "\",\n"
+          << "  \"toolsTabOrder\": \"" << jsonEscape(app.cfg.toolsTabOrder) << "\",\n"
           << "  \"cookieSides\": " << app.cfg.cookieSides << ",\n"
           << "  \"cookieTime\": " << app.cfg.cookieTime << ",\n"
-          << "  \"cookieDial\": \"" << app.cfg.cookieDial << "\",\n"
-          << "  \"cookieHour\": \"" << app.cfg.cookieHour << "\",\n"
-          << "  \"cookieMinute\": \"" << app.cfg.cookieMinute << "\",\n"
-          << "  \"cookieSecond\": \"" << app.cfg.cookieSecond << "\",\n"
-          << "  \"cookieDate\": \"" << app.cfg.cookieDate << "\",\n"
-          << "  \"themePrimary\": \"" << app.cfg.themePrimary << "\",\n"
-          << "  \"themeSecondary\": \"" << app.cfg.themeSecondary << "\",\n"
-          << "  \"themeTertiary\": \"" << app.cfg.themeTertiary << "\",\n"
-          << "  \"clockDaily\": \"" << app.cfg.clockDaily << "\",\n"
-          << "  \"clockPixel\": \"" << app.cfg.clockPixel << "\",\n"
-          << "  \"hotCornerActions\": \"" << app.cfg.hotCornerActions << "\",\n"
-          << "  \"cornerTL\": \"" << app.cfg.cornerTL << "\",\n"
-          << "  \"cornerTR\": \"" << app.cfg.cornerTR << "\",\n"
-          << "  \"cornerBL\": \"" << app.cfg.cornerBL << "\",\n"
-          << "  \"cornerBR\": \"" << app.cfg.cornerBR << "\",\n"
-          << "  \"customImagePath\": \"" << app.cfg.customImagePath << "\",\n"
-          << "  \"lyricsProvider\": \"" << app.cfg.lyricsProvider << "\",\n"
-          << "  \"weatherUnit\": \"" << app.cfg.weatherUnit << "\",\n";
-    for (int i = 0; i < kPrefixCount; i++) f << "  \"" << kPrefixKeys[i] << "\": \"" << app.cfg.prefixes[i] << "\",\n";
+          << "  \"cookieDial\": \"" << jsonEscape(app.cfg.cookieDial) << "\",\n"
+          << "  \"cookieHour\": \"" << jsonEscape(app.cfg.cookieHour) << "\",\n"
+          << "  \"cookieMinute\": \"" << jsonEscape(app.cfg.cookieMinute) << "\",\n"
+          << "  \"cookieSecond\": \"" << jsonEscape(app.cfg.cookieSecond) << "\",\n"
+          << "  \"cookieDate\": \"" << jsonEscape(app.cfg.cookieDate) << "\",\n"
+          << "  \"themePrimary\": \"" << jsonEscape(app.cfg.themePrimary) << "\",\n"
+          << "  \"themeSecondary\": \"" << jsonEscape(app.cfg.themeSecondary) << "\",\n"
+          << "  \"themeTertiary\": \"" << jsonEscape(app.cfg.themeTertiary) << "\",\n"
+          << "  \"clockDaily\": \"" << jsonEscape(app.cfg.clockDaily) << "\",\n"
+          << "  \"clockPixel\": \"" << jsonEscape(app.cfg.clockPixel) << "\",\n"
+          << "  \"hotCornerActions\": \"" << jsonEscape(app.cfg.hotCornerActions) << "\",\n"
+          << "  \"cornerTL\": \"" << jsonEscape(app.cfg.cornerTL) << "\",\n"
+          << "  \"cornerTR\": \"" << jsonEscape(app.cfg.cornerTR) << "\",\n"
+          << "  \"cornerBL\": \"" << jsonEscape(app.cfg.cornerBL) << "\",\n"
+          << "  \"cornerBR\": \"" << jsonEscape(app.cfg.cornerBR) << "\",\n"
+          << "  \"customImagePath\": \"" << jsonEscape(app.cfg.customImagePath) << "\",\n"
+          << "  \"lyricsProvider\": \"" << jsonEscape(app.cfg.lyricsProvider) << "\",\n"
+          << "  \"weatherUnit\": \"" << jsonEscape(app.cfg.weatherUnit) << "\",\n";
+    for (int i = 0; i < kPrefixCount; i++) f << "  \"" << kPrefixKeys[i] << "\": \"" << jsonEscape(app.cfg.prefixes[i]) << "\",\n";
     f
           << "  \"layout\": {\n"
           << "    \"left\": [" << joinQuoted(app.cfg.layoutLeft) << "],\n"
@@ -997,25 +985,25 @@ void saveConfig(const App& app) {
           << "    \"center\": [" << joinQuoted(app.cfg.sideCenter) << "],\n"
           << "    \"right\": [" << joinQuoted(app.cfg.sideRight) << "]\n"
           << "  },\n"
-          << "  \"avatarPath\": \"" << app.cfg.avatarPath << "\",\n"
-          << "  \"displayName\": \"" << app.cfg.displayName << "\",\n"
-          << "  \"avatarPicture\": \"" << app.cfg.avatarPicture << "\",\n"
-          << "  \"accent\": \"" << app.cfg.accent << "\",\n"
+          << "  \"avatarPath\": \"" << jsonEscape(app.cfg.avatarPath) << "\",\n"
+          << "  \"displayName\": \"" << jsonEscape(app.cfg.displayName) << "\",\n"
+          << "  \"avatarPicture\": \"" << jsonEscape(app.cfg.avatarPicture) << "\",\n"
+          << "  \"accent\": \"" << jsonEscape(app.cfg.accent) << "\",\n"
           << "  \"keepAwake\": " << app.cfg.keepAwake << ",\n"
           << "  \"widgetsLocked\": " << app.cfg.widgetsLocked << ",\n"
           << "  \"widgetShadow\": " << app.cfg.widgetShadow << ",\n"
           << "  \"widgetGap\": " << app.cfg.widgetGap << ",\n"
           << "  \"widgetGrid\": " << app.cfg.widgetGrid << ",\n"
-          << "  \"deskVizStyle\": \"" << app.cfg.deskVizStyle << "\",\n"
-          << "  \"deskVizPos\": \"" << app.cfg.deskVizPos << "\",\n"
-          << "  \"deskVizColor\": \"" << app.cfg.deskVizColor << "\",\n"
+          << "  \"deskVizStyle\": \"" << jsonEscape(app.cfg.deskVizStyle) << "\",\n"
+          << "  \"deskVizPos\": \"" << jsonEscape(app.cfg.deskVizPos) << "\",\n"
+          << "  \"deskVizColor\": \"" << jsonEscape(app.cfg.deskVizColor) << "\",\n"
           << "  \"deskVizSize\": " << app.cfg.deskVizSize << ",\n"
           << "  \"deskVizBars\": " << app.cfg.deskVizBars << ",\n"
           << "  \"visualizerFps\": " << app.cfg.visualizerFps << ",\n"
-          << "  \"customTextFont\": \"" << app.cfg.customTextFont << "\",\n"
-          << "  \"customTextFontName\": \"" << app.cfg.customTextFontName << "\",\n"
-          << "  \"customTextColor\": \"" << app.cfg.customTextColor << "\",\n"
-          << "  \"customTextAlign\": \"" << app.cfg.customTextAlign << "\",\n"
+          << "  \"customTextFont\": \"" << jsonEscape(app.cfg.customTextFont) << "\",\n"
+          << "  \"customTextFontName\": \"" << jsonEscape(app.cfg.customTextFontName) << "\",\n"
+          << "  \"customTextColor\": \"" << jsonEscape(app.cfg.customTextColor) << "\",\n"
+          << "  \"customTextAlign\": \"" << jsonEscape(app.cfg.customTextAlign) << "\",\n"
           << "  \"customTextFit\": " << app.cfg.customTextFit << ",\n"
           << "  \"customTextSize\": " << app.cfg.customTextSize << ",\n"
           << "  \"customTextBold\": " << app.cfg.customTextBold << ",\n"
@@ -1027,17 +1015,17 @@ void saveConfig(const App& app) {
           << "  \"trayTint\": " << app.cfg.trayTint << ",\n"
           << "  \"trayExceptions\": [" << joinQuoted(app.cfg.trayExceptions) << "],\n"
           << "  \"borderColor\": " << app.cfg.borderColor << ",\n"
-          << "  \"borderActive\": \"" << app.cfg.borderActive << "\",\n"
+          << "  \"borderActive\": \"" << jsonEscape(app.cfg.borderActive) << "\",\n"
           << "  \"borderActiveOpacity\": " << app.cfg.borderActiveOpacity << ",\n"
-          << "  \"borderInactive\": \"" << app.cfg.borderInactive << "\",\n"
+          << "  \"borderInactive\": \"" << jsonEscape(app.cfg.borderInactive) << "\",\n"
           << "  \"borderInactiveOpacity\": " << app.cfg.borderInactiveOpacity << ",\n"
           << "  \"systray\": " << app.cfg.systray << ",\n"
           << "  \"peripheralNotify\": " << app.cfg.peripheralNotify << ",\n"
           << "  \"peripheralLow\": " << app.cfg.peripheralLow << ",\n"
           << "  \"peripheralCritical\": " << app.cfg.peripheralCritical << ",\n"
-          << "  \"uiBackground\": \"" << app.cfg.uiBackground << "\",\n"
+          << "  \"uiBackground\": \"" << jsonEscape(app.cfg.uiBackground) << "\",\n"
           << "  \"dock\": " << app.cfg.dock << ",\n"
-          << "  \"dockPinned\": \"" << app.cfg.dockPinned << "\",\n"
+          << "  \"dockPinned\": \"" << jsonEscape(app.cfg.dockPinned) << "\",\n"
           << "  \"dockIconSize\": " << app.cfg.dockIconSize << ",\n"
           << "  \"dockMagnify\": " << app.cfg.dockMagnify << ",\n"
           << "  \"dockMagnification\": " << app.cfg.dockMagnification << ",\n"
@@ -1050,16 +1038,21 @@ void saveConfig(const App& app) {
           << "  \"dockRounding\": " << app.cfg.dockRounding << ",\n"
           << "  \"dockSpacing\": " << app.cfg.dockSpacing << ",\n"
           << "  \"dockBorder\": " << app.cfg.dockBorder << ",\n"
-          << "  \"dockBorderColor\": \"" << app.cfg.dockBorderColor << "\",\n"
-          << "  \"dockPosition\": \"" << app.cfg.dockPosition << "\",\n"
-          << "  \"dockScreen\": \"" << app.cfg.dockScreen << "\",\n"
-          << "  \"osdPosition\": \"" << app.cfg.osdPosition << "\",\n"
-          << "  \"volumeOsdPosition\": \"" << app.cfg.volumeOsdPosition << "\",\n"
+          << "  \"dockBorderColor\": \"" << jsonEscape(app.cfg.dockBorderColor) << "\",\n"
+          << "  \"dockPosition\": \"" << jsonEscape(app.cfg.dockPosition) << "\",\n"
+          << "  \"dockScreen\": \"" << jsonEscape(app.cfg.dockScreen) << "\",\n"
+          << "  \"osdPosition\": \"" << jsonEscape(app.cfg.osdPosition) << "\",\n"
+          << "  \"volumeOsdPosition\": \"" << jsonEscape(app.cfg.volumeOsdPosition) << "\",\n"
           << "  \"osdTimeout\": " << app.cfg.osdTimeout << ",\n"
-          << "  \"iconStyle\": \"" << app.cfg.iconStyle << "\"\n"
+          << "  \"iconStyle\": \"" << jsonEscape(app.cfg.iconStyle) << "\"\n"
           << "}\n";
+        f.flush();
+        ok = f.good();
     }
-    std::rename(tmp.c_str(), configPath().c_str());
+    if (!ok) { unlink(tmp.c_str()); return; }  // never replace a good config with a half-written one
+    if (const int fd = open(tmp.c_str(), O_RDONLY); fd >= 0) { fsync(fd); close(fd); }
+    if (std::rename(tmp.c_str(), configPath().c_str()) != 0) { unlink(tmp.c_str()); return; }
+    if (const int fd = open(configDir().c_str(), O_RDONLY | O_DIRECTORY); fd >= 0) { fsync(fd); close(fd); }
 }
 
 bool isDockKey(const std::string& key) {
@@ -1108,9 +1101,9 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
     if (sideNow && (key == "barClock" || key == "workspaceStyle" || key == "resStyle"))
         return setConfig(app, "widgetStyle", std::string(key == "barClock" ? "clock" : key == "workspaceStyle" ? "workspaces" : "resources") + "=" + value);
     Config next = app.cfg;
-    if (key == "overviewLauncher" || key == "overviewLive" || key == "lockPlayer" || key == "mediaAlways" || key == "privacyAlways" || key == "privacyMic" || key == "privacyCam" || key == "privacyScreen" || key == "workspaces" || key == "frame" || key == "barOpacity" || key == "notchWidth" || key == "fakeRounding" || key == "fakeRoundingSize" || key == "unlockKeyring" || key == "barFollowsFrame" || key == "lockOnStart" || key == "centeredWallpaper" || key == "centeredWallpaperSize" || key == "networkAlways" || key == "networkSpeed" || key == "screenshotCopy" || key == "recordAudio" || key == "notificationTimeout" || key == "notificationAppIcons" || key == "conflictCheck" || key == "doNotDisturb" || key == "hotCorners" || key == "updatesEnable" || key == "updatesAur" || key == "updatesFlatpak" || key == "updatesInterval" || key == "updatesMinShow" || key == "keepAwake" || key == "widgetsLocked" || key == "widgetShadow" || key == "widgetGap" || key == "widgetGrid" || key == "calendarMonday" || key == "systray" || key == "barBackground" || key == "trayPinDefault" || key == "trayTint" || key == "weatherInterval" || key == "weatherTheme" || key == "materialIcons" || key == "resCpu" || key == "resRam" || key == "resTemp" || key == "resDisk" || key == "resSwap" || key == "resValue" || key == "resInterval" || key == "resWarnMem" || key == "resWarnSwap" || key == "resWarnCpu" || key == "clock24" || key == "clockDate" || key == "workspaceApps" || key == "batteryPercent" || key == "templateKitty" || key == "templateGtk" || key == "templateKde" || key == "templateFoot" || key == "volumeMax" || key == "volumeStep" || key == "batteryLow" || key == "batteryCritical" || key == "batteryNotify" || key == "borderColor" || key == "borderActiveOpacity" || key == "borderInactiveOpacity" || key == "peripheralNotify" || key == "peripheralLow" || key == "peripheralCritical" || key == "wallpaperTransitionMs" || key == "aiClaude" || key == "aiCodex" || key == "aiTokenLimit") {
+    if (key == "overviewLauncher" || key == "overviewLive" || key == "lockPlayer" || key == "mediaAlways" || key == "privacyAlways" || key == "privacyMic" || key == "privacyCam" || key == "privacyScreen" || key == "workspaces" || key == "frame" || key == "barOpacity" || key == "notchWidth" || key == "fakeRounding" || key == "fakeRoundingSize" || key == "unlockKeyring" || key == "barFollowsFrame" || key == "lockOnStart" || key == "centeredWallpaper" || key == "centeredWallpaperSize" || key == "networkAlways" || key == "networkSpeed" || key == "screenshotCopy" || key == "recordAudio" || key == "notificationTimeout" || key == "notificationAppIcons" || key == "conflictCheck" || key == "doNotDisturb" || key == "hotCorners" || key == "updatesEnable" || key == "updatesAur" || key == "updatesFlatpak" || key == "updatesInterval" || key == "updatesMinShow" || key == "keepAwake" || key == "widgetsLocked" || key == "widgetShadow" || key == "widgetGap" || key == "widgetGrid" || key == "calendarMonday" || key == "systray" || key == "barBackground" || key == "trayPinDefault" || key == "trayTint" || key == "weatherInterval" || key == "weatherTheme" || key == "materialIcons" || key == "resCpu" || key == "resRam" || key == "resTemp" || key == "resDisk" || key == "resSwap" || key == "resValue" || key == "resInterval" || key == "resWarnMem" || key == "resWarnSwap" || key == "resWarnCpu" || key == "clock24" || key == "clockDate" || key == "workspaceApps" || key == "batteryPercent" || key == "templateKitty" || key == "templateGtk" || key == "templateKde" || key == "templateFoot" || key == "volumeMax" || key == "volumeStep" || key == "batteryLow" || key == "batteryCritical" || key == "batteryNotify" || key == "batterySaver" || key == "borderColor" || key == "borderActiveOpacity" || key == "borderInactiveOpacity" || key == "peripheralNotify" || key == "peripheralLow" || key == "peripheralCritical" || key == "wallpaperTransitionMs" || key == "aiClaude" || key == "aiCodex" || key == "aiTokenLimit") {
         if (value.empty() || value.find_first_not_of("-0123456789") != std::string::npos) return "value must be an integer";
-        (key == "overviewLauncher" ? next.overviewLauncher : key == "overviewLive" ? next.overviewLive : key == "lockPlayer" ? next.lockPlayer : key == "mediaAlways" ? next.mediaAlways : key == "privacyAlways" ? next.privacyAlways : key == "privacyMic" ? next.privacyMic : key == "privacyCam" ? next.privacyCam : key == "privacyScreen" ? next.privacyScreen : key == "workspaces" ? next.workspaces : key == "frame" ? next.frame : key == "barOpacity" ? next.barOpacity : key == "notchWidth" ? next.notchWidth : key == "fakeRounding" ? next.fakeRounding : key == "unlockKeyring" ? next.unlockKeyring : key == "barFollowsFrame" ? next.barFollowsFrame : key == "lockOnStart" ? next.lockOnStart : key == "fakeRoundingSize" ? next.fakeRoundingSize : key == "centeredWallpaper" ? next.centeredWallpaper : key == "centeredWallpaperSize" ? next.centeredWallpaperSize : key == "networkAlways" ? next.networkAlways : key == "networkSpeed" ? next.networkSpeed : key == "screenshotCopy" ? next.screenshotCopy : key == "recordAudio" ? next.recordAudio : key == "notificationTimeout" ? next.notificationTimeout : key == "notificationAppIcons" ? next.notificationAppIcons : key == "conflictCheck" ? next.conflictCheck : key == "doNotDisturb" ? next.doNotDisturb : key == "hotCorners" ? next.hotCorners : key == "updatesEnable" ? next.updatesEnable : key == "updatesAur" ? next.updatesAur : key == "updatesFlatpak" ? next.updatesFlatpak : key == "updatesInterval" ? next.updatesInterval : key == "updatesMinShow" ? next.updatesMinShow : key == "keepAwake" ? next.keepAwake : key == "widgetsLocked" ? next.widgetsLocked : key == "widgetShadow" ? next.widgetShadow : key == "widgetGap" ? next.widgetGap : key == "widgetGrid" ? next.widgetGrid : key == "calendarMonday" ? next.calendarMonday : key == "systray" ? next.systray : key == "barBackground" ? next.barBackground : key == "trayPinDefault" ? next.trayPinDefault : key == "trayTint" ? next.trayTint : key == "weatherTheme" ? next.weatherTheme : key == "materialIcons" ? next.materialIcons : key == "weatherInterval" ? next.weatherInterval : key == "resCpu" ? next.resCpu : key == "resRam" ? next.resRam : key == "resTemp" ? next.resTemp : key == "resDisk" ? next.resDisk : key == "resSwap" ? next.resSwap : key == "resValue" ? next.resValue : key == "resInterval" ? next.resInterval : key == "resWarnMem" ? next.resWarnMem : key == "resWarnSwap" ? next.resWarnSwap : key == "resWarnCpu" ? next.resWarnCpu : key == "clock24" ? next.clock24 : key == "clockDate" ? next.clockDate : key == "workspaceApps" ? next.workspaceApps : key == "batteryPercent" ? next.batteryPercent : key == "templateKitty" ? next.templateKitty : key == "templateGtk" ? next.templateGtk : key == "templateKde" ? next.templateKde : key == "templateFoot" ? next.templateFoot : key == "volumeMax" ? next.volumeMax : key == "volumeStep" ? next.volumeStep : key == "batteryLow" ? next.batteryLow : key == "batteryCritical" ? next.batteryCritical : key == "batteryNotify" ? next.batteryNotify : key == "borderColor" ? next.borderColor : key == "borderActiveOpacity" ? next.borderActiveOpacity : key == "borderInactiveOpacity" ? next.borderInactiveOpacity : key == "peripheralNotify" ? next.peripheralNotify : key == "peripheralLow" ? next.peripheralLow : key == "peripheralCritical" ? next.peripheralCritical : key == "aiClaude" ? next.aiClaude : key == "aiCodex" ? next.aiCodex : key == "aiTokenLimit" ? next.aiTokenLimit : next.wallpaperTransitionMs) = std::atoi(value.c_str());
+        (key == "overviewLauncher" ? next.overviewLauncher : key == "overviewLive" ? next.overviewLive : key == "lockPlayer" ? next.lockPlayer : key == "mediaAlways" ? next.mediaAlways : key == "privacyAlways" ? next.privacyAlways : key == "privacyMic" ? next.privacyMic : key == "privacyCam" ? next.privacyCam : key == "privacyScreen" ? next.privacyScreen : key == "workspaces" ? next.workspaces : key == "frame" ? next.frame : key == "barOpacity" ? next.barOpacity : key == "notchWidth" ? next.notchWidth : key == "fakeRounding" ? next.fakeRounding : key == "unlockKeyring" ? next.unlockKeyring : key == "barFollowsFrame" ? next.barFollowsFrame : key == "lockOnStart" ? next.lockOnStart : key == "fakeRoundingSize" ? next.fakeRoundingSize : key == "centeredWallpaper" ? next.centeredWallpaper : key == "centeredWallpaperSize" ? next.centeredWallpaperSize : key == "networkAlways" ? next.networkAlways : key == "networkSpeed" ? next.networkSpeed : key == "screenshotCopy" ? next.screenshotCopy : key == "recordAudio" ? next.recordAudio : key == "notificationTimeout" ? next.notificationTimeout : key == "notificationAppIcons" ? next.notificationAppIcons : key == "conflictCheck" ? next.conflictCheck : key == "doNotDisturb" ? next.doNotDisturb : key == "hotCorners" ? next.hotCorners : key == "updatesEnable" ? next.updatesEnable : key == "updatesAur" ? next.updatesAur : key == "updatesFlatpak" ? next.updatesFlatpak : key == "updatesInterval" ? next.updatesInterval : key == "updatesMinShow" ? next.updatesMinShow : key == "keepAwake" ? next.keepAwake : key == "widgetsLocked" ? next.widgetsLocked : key == "widgetShadow" ? next.widgetShadow : key == "widgetGap" ? next.widgetGap : key == "widgetGrid" ? next.widgetGrid : key == "calendarMonday" ? next.calendarMonday : key == "systray" ? next.systray : key == "barBackground" ? next.barBackground : key == "trayPinDefault" ? next.trayPinDefault : key == "trayTint" ? next.trayTint : key == "weatherTheme" ? next.weatherTheme : key == "materialIcons" ? next.materialIcons : key == "weatherInterval" ? next.weatherInterval : key == "resCpu" ? next.resCpu : key == "resRam" ? next.resRam : key == "resTemp" ? next.resTemp : key == "resDisk" ? next.resDisk : key == "resSwap" ? next.resSwap : key == "resValue" ? next.resValue : key == "resInterval" ? next.resInterval : key == "resWarnMem" ? next.resWarnMem : key == "resWarnSwap" ? next.resWarnSwap : key == "resWarnCpu" ? next.resWarnCpu : key == "clock24" ? next.clock24 : key == "clockDate" ? next.clockDate : key == "workspaceApps" ? next.workspaceApps : key == "batteryPercent" ? next.batteryPercent : key == "templateKitty" ? next.templateKitty : key == "templateGtk" ? next.templateGtk : key == "templateKde" ? next.templateKde : key == "templateFoot" ? next.templateFoot : key == "volumeMax" ? next.volumeMax : key == "volumeStep" ? next.volumeStep : key == "batteryLow" ? next.batteryLow : key == "batteryCritical" ? next.batteryCritical : key == "batteryNotify" ? next.batteryNotify : key == "batterySaver" ? next.batterySaver : key == "borderColor" ? next.borderColor : key == "borderActiveOpacity" ? next.borderActiveOpacity : key == "borderInactiveOpacity" ? next.borderInactiveOpacity : key == "peripheralNotify" ? next.peripheralNotify : key == "peripheralLow" ? next.peripheralLow : key == "peripheralCritical" ? next.peripheralCritical : key == "aiClaude" ? next.aiClaude : key == "aiCodex" ? next.aiCodex : key == "aiTokenLimit" ? next.aiTokenLimit : next.wallpaperTransitionMs) = std::atoi(value.c_str());
     } else if (key == "islandRounding") {
         if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos) return "value must be an integer from 0 to 50";
         next.islandRounding = std::clamp(std::stoi(value), 0, 50);
@@ -1578,6 +1571,7 @@ cairo_surface_t* surfaceFromPixbuf(const GdkPixbuf* pb) {
     const int nch = gdk_pixbuf_get_n_channels(pb), prs = gdk_pixbuf_get_rowstride(pb);
     const guchar* px = gdk_pixbuf_get_pixels(pb);
     cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    if (!surfOk(img)) { cairo_surface_destroy(img); return nullptr; }
     unsigned char* dst = cairo_image_surface_get_data(img);
     const int drs = cairo_image_surface_get_stride(img);
     for (int y = 0; y < ph; y++) {
@@ -1602,6 +1596,7 @@ void loadCover(App& app, const std::string& path) {
         path.c_str(), std::max(art, int(iw * scale + 0.5)), std::max(art, int(ih * scale + 0.5)), FALSE, nullptr);
     if (!pb) return;
     cairo_surface_t* img = surfaceFromPixbuf(pb);
+    if (!img) { g_object_unref(pb); return; }
     app.musicArt = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, art, art);
     cairo_t* cr = mkcr(app.musicArt);
     cairo_set_source_surface(cr, img, (art - gdk_pixbuf_get_width(pb)) / 2.0, (art - gdk_pixbuf_get_height(pb)) / 2.0);
@@ -1660,6 +1655,7 @@ void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h) {
     GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(pw, int(iw * scale + 0.5)), std::max(ph, int(ih * scale + 0.5)), FALSE, nullptr);
     if (!pb) return;
     cairo_surface_t* img = surfaceFromPixbuf(pb);
+    if (!img) { g_object_unref(pb); return; }
     cairo_surface_set_device_scale(img, ds, ds);
     cairo_set_source_surface(cr, img, (w - gdk_pixbuf_get_width(pb) / ds) / 2.0, (h - gdk_pixbuf_get_height(pb) / ds) / 2.0);
     cairo_paint(cr);
@@ -1694,10 +1690,12 @@ void cwpPaint(cairo_t* cr, int w, int h, const std::string& path, const CwpParam
         GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(1, int(iw * scale + 0.5)), std::max(1, int(ih * scale + 0.5)), FALSE, nullptr);
         if (pb) {
             cairo_surface_t* img = surfaceFromPixbuf(pb);
-            cairo_surface_set_device_scale(img, ds, ds);
-            cairo_set_source_surface(cr, img, (w - gdk_pixbuf_get_width(pb) / ds) / 2.0, (h - gdk_pixbuf_get_height(pb) / ds) / 2.0);
-            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
-            cairo_paint(cr);
+            if (img) {
+                cairo_surface_set_device_scale(img, ds, ds);
+                cairo_set_source_surface(cr, img, (w - gdk_pixbuf_get_width(pb) / ds) / 2.0, (h - gdk_pixbuf_get_height(pb) / ds) / 2.0);
+                cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+                cairo_paint(cr);
+            }
             cairo_surface_destroy(img);
             g_object_unref(pb);
         }

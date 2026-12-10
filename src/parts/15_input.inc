@@ -620,7 +620,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
         quickAction(*app, hit - kHitQuick, app->hoverBar->connector);
         drawAll(*app);
     } else if (hit >= kHitWs) {
-        if (app->hoverBar) focusWorkspace(wsIdOf(*app->hoverBar, hit - kHitWs));
+        if (app->hoverBar) focusWorkspace(*app, wsIdOf(*app->hoverBar, hit - kHitWs));
     } else if (hit == HitVolume) {
         toggleAudioMenu(*app, app->hoverBar);
     } else if (hit == HitBluetooth) {
@@ -659,7 +659,7 @@ void pointerAxisStep(App* app, bool down) {
     if (!app->hoverBar) return;
     const Hit overHit = hitTest(*app->hoverBar, app->pointerX, app->pointerY);
     if (overHit == HitIsland) { islandToggleView(*app); return; }
-    if (overHit >= kHitWs && overHit < kHitQuick) { focusWorkspaceRelative(value > 0 ? 1 : -1); return; }  // (the wheel over the workspaces: the next or previous one)
+    if (overHit >= kHitWs && overHit < kHitQuick) { focusWorkspaceRelative(*app, value > 0 ? 1 : -1); return; }  // (the wheel over the workspaces: the next or previous one)
     if (overHit == HitNone) {  // the empty part of the bar: its first half changes the brightness of this monitor, the second one the volume
         const Bar& bar = *app->hoverBar;
         const bool first = sideBar(*app) ? app->pointerY < bar.height / 2.0 : app->pointerX < bar.width / 2.0;

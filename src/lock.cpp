@@ -22,6 +22,7 @@
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -352,8 +353,13 @@ std::mutex g_weatherMx;
 Weather g_weather;
 int g_wake[2] = {-1, -1};
 
+std::string shQuote(const std::string& v) {
+    std::string o = "'";
+    for (const char c : v) { if (c == '\'') o += "'\\''"; else o += c; }
+    return o + "'";
+}
 std::string curl(const std::string& url) {
-    const std::string cmd = "curl -s --max-time 8 '" + url + "' 2>/dev/null";
+    const std::string cmd = "curl -s --max-time 8 " + shQuote(url) + " 2>/dev/null";
     FILE* f = popen(cmd.c_str(), "r");
     if (!f) return "";
     std::string out;
@@ -396,7 +402,10 @@ void fetchWeather() {
     jsonValue(readFile(configFile()), "weatherCity", cityCfg);
     if (!cityCfg.empty()) {
         std::string q;
-        for (char c : cityCfg) q += c == ' ' ? std::string("%20") : std::string(1, c);
+        for (const unsigned char c : cityCfg) {
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~') q += static_cast<char>(c);
+            else { char buf[4]; std::snprintf(buf, sizeof buf, "%%%02X", c); q += buf; }
+        }
         const std::string j = curl("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + q);
         if (!jsonValue(j, "latitude", lat) || !jsonValue(j, "longitude", lon)) return;
         jsonValue(j, "name", city);
@@ -551,8 +560,13 @@ bool pamCheck(const std::string& user, std::string password) {
     pam_handle_t* h = nullptr;
     bool ok = false;
     if (pam_start(service, user.c_str(), &conv, &h) == PAM_SUCCESS) {
-        ok = pam_authenticate(h, 0) == PAM_SUCCESS;
-        pam_end(h, PAM_SUCCESS);
+        int rc = pam_authenticate(h, 0);
+        if (rc == PAM_SUCCESS) {  // an expired-password account still unlocks (changing it needs a login), anything else fails
+            const int acct = pam_acct_mgmt(h, 0);
+            rc = (acct == PAM_SUCCESS || acct == PAM_NEW_AUTHTOK_REQD) ? PAM_SUCCESS : acct;
+        }
+        ok = rc == PAM_SUCCESS;
+        pam_end(h, ok ? PAM_SUCCESS : PAM_AUTH_ERR);
         if (ok) unlockKeyring(password);
     }
     explicit_bzero(password.data(), password.size());
@@ -577,9 +591,17 @@ std::string fpConfDir() {
     ::mkdir(dir.c_str(), 0700);
     // (the name of the file is all lowercase: libpam lowercases the service name before it looks for the file, so a name with capitals is never found
     // and pam_start fails with "no default config other")
-    std::ofstream o(dir + "/" + kFpService, std::ios::trunc);
-    o << "auth sufficient pam_fprintd.so\nauth required pam_deny.so\n";
-    return o ? dir : "";
+    // O_NOFOLLOW: a same-uid symlink planted here must not redirect the stack PAM will load at unlock.
+    const std::string file = dir + "/" + kFpService;
+    int fd = open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+    if (fd < 0 && errno == ELOOP) { unlink(file.c_str()); fd = open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600); }
+    if (fd < 0) return "";
+    struct stat st {};
+    if (fstat(fd, &st) != 0 || st.st_uid != geteuid()) { close(fd); return ""; }
+    const char* content = "auth sufficient pam_fprintd.so\nauth required pam_deny.so\n";
+    const bool wrote = write(fd, content, std::strlen(content)) == static_cast<ssize_t>(std::strlen(content));
+    close(fd);
+    return wrote ? dir : "";
 }
 
 // Where the module of fprintd is, if it is installed (the distros keep PAM modules in different folders).
@@ -704,6 +726,7 @@ struct App {
     bool entryShown = false, firstFrame = false;  // entryShown: the first frame of coming in was painted (its clock starts there)
     std::chrono::steady_clock::time_point animStart;
     double animSpeed = 1.0, shapeStart = 0;
+    int refreshHz = 0;  // fastest panel's rate (wl_output modes): the lock animation ticks aim at it, not at a flat 30 ms
     std::string shapeName = "Cookie7Sided", baseRole;  // baseRole: the color outside the shape when the wallpaper is centered
 } g;
 
@@ -1730,7 +1753,9 @@ const wl_seat_listener kSeatListener = {onSeatCaps, onSeatName};
 
 const wl_output_listener kLockOutputListener = {
     [](void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {},
-    [](void*, wl_output*, uint32_t, int32_t, int32_t, int32_t) {},
+    [](void*, wl_output*, uint32_t flags, int32_t, int32_t, int32_t refresh) {
+        if ((flags & WL_OUTPUT_MODE_CURRENT) && refresh > 0) g.refreshHz = std::max(g.refreshHz, (refresh + 500) / 1000);
+    },
     [](void*, wl_output*) {},
     [](void*, wl_output*, int32_t) {},
     [](void* data, wl_output*, const char* name) {
@@ -2077,6 +2102,10 @@ void readClockConfig(const std::string& config) {
 }
 
 int main(int argc, char** argv) {
+    prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);  // the typed password must not be readable via ptrace or a core dump (the greeter does the same)
+    prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    const struct rlimit core{0, 0};
+    setrlimit(RLIMIT_CORE, &core);
     g_t0 = std::chrono::steady_clock::now();
     if (const char* t = std::getenv("END4PC_LOCK_TIMING")) g_timing = *t && std::strcmp(t, "0") != 0;
     if (const char* n = std::getenv("END4PC_LOCK_NOCACHE")) g_pixCache = !*n || std::strcmp(n, "0") == 0;
@@ -2143,7 +2172,7 @@ int main(int argc, char** argv) {
         std::vector<pollfd> fds = {{wl_display_get_fd(g.display), POLLIN, 0}, {g_wake[0], POLLIN, 0}};
         for (const auto& [key, f] : g_feeds) if (f.fd >= 0) fds.push_back({f.fd, POLLIN, 0});
         const bool playerMoving = playerPlaying() || playerSliding();
-        if (poll(fds.data(), fds.size(), g.animPhase != App::AnimIdle ? 30 : playerMoving ? 66 : 1000) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
+        if (poll(fds.data(), fds.size(), g.animPhase != App::AnimIdle ? (g.refreshHz > 30 ? std::max(1, 1000 / g.refreshHz) : 30) : playerMoving ? 66 : 1000) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
         if (fds[0].revents & POLLIN) wl_display_read_events(g.display);
         else wl_display_cancel_read(g.display);
         wl_display_dispatch_pending(g.display);

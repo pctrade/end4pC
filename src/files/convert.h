@@ -111,6 +111,7 @@ Cmd extractCommand(const Entry& e, bool intoFolder) {
     c.label = e.name;
     const std::string dest = intoFolder ? freeName(dir, stemOf(e.name)) : dir;
     if (intoFolder) c.output = dest;  // removed if it fails (a half-extracted folder helps nobody); "here" never deletes anything
-    c.argv = {"sh", "-c", "mkdir -p \"$2\" && { bsdtar -xkf \"$1\" -C \"$2\" || 7z x -aos -y -bd -o\"$2\" \"$1\" >/dev/null; }", "sh", e.path, dest};
+    // bsdtar refuses traversal entries; 7z is only a stand-in when bsdtar is not installed at all, never a retry after bsdtar said no.
+    c.argv = {"sh", "-c", "mkdir -p \"$2\" && if command -v bsdtar >/dev/null; then bsdtar -xkf \"$1\" -C \"$2\"; else 7z x -aos -y -bd -o\"$2\" \"$1\" >/dev/null; fi", "sh", e.path, dest};
     return c;
 }

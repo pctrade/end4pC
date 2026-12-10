@@ -445,7 +445,20 @@ double musicX(const Bar& bar) { return slotX(bar, "media"); }
 double quickX(const Bar& bar) { return slotX(bar, "quickactions"); }
 
 Hit hitTestSide(const Bar& bar, double x, double y);
-Hit hitTest(const Bar& bar, double x, double y) {
+// draw() asks hitTest a dozen times for the same pointer position; memoize it for the duration of one draw.
+struct HitMemo {
+    bool active = false;
+    const Bar* bar = nullptr;
+    double x = 0, y = 0;
+    Hit hit = HitNone;
+};
+HitMemo g_hitMemo;
+struct HitMemoScope {
+    HitMemoScope() { g_hitMemo.active = true; g_hitMemo.bar = nullptr; }
+    ~HitMemoScope() { g_hitMemo.active = false; }
+};
+Hit hitTest(const Bar& bar, double x, double y);  // (the memoizing wrapper, below hitTestRaw)
+Hit hitTestRaw(const Bar& bar, double x, double y) {
     if (sideBar(*bar.app)) return hitTestSide(bar, x, y);
     if (y < kButtonMargin || y >= bar.height - kButtonMargin) return HitNone;
     const App& app = *bar.app;
@@ -541,6 +554,13 @@ Hit hitTest(const Bar& bar, double x, double y) {
     return HitNone;
 }
 
+Hit hitTest(const Bar& bar, double x, double y) {
+    if (g_hitMemo.active && g_hitMemo.bar == &bar && g_hitMemo.x == x && g_hitMemo.y == y) return g_hitMemo.hit;
+    const Hit hit = hitTestRaw(bar, x, y);
+    if (g_hitMemo.active) { g_hitMemo.bar = &bar; g_hitMemo.x = x; g_hitMemo.y = y; g_hitMemo.hit = hit; }
+    return hit;
+}
+
 bool readNetwork(App& app) {
     std::string kind = "none";
     std::ifstream f("/proc/net/route");
@@ -621,16 +641,25 @@ void childSignalReset() {
     signal(SIGCHLD, SIG_DFL);
 }
 
-// Fire and forget; SIGCHLD is ignored so nothing is left as a zombie.
+// Fire and forget; SIGCHLD is ignored so nothing is left as a zombie. posix_spawn, not fork: forking copies
+// the page tables of this whole process just to exec a helper.
+// shortcut: SIGCHLD stays SIG_IGN in the child (inherited across exec); harmless for fire-and-forget helpers, revisit if one needs to reap its own children.
 void runDetachedArgs(std::vector<const char*> argv) {
     argv.push_back(nullptr);
-    if (fork() == 0) {
-        childSignalReset();
-        setsid();
-        if (const char* home = std::getenv("HOME"); home && *home && chdir(home) != 0) {}  // programs the user starts open in the home folder, not in the shell's own (~/.config/end4pC)
-        execvp(argv[0], const_cast<char* const*>(argv.data()));
-        _exit(127);
-    }
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID);
+    sigset_t none;
+    sigemptyset(&none);
+    posix_spawnattr_setsigmask(&attr, &none);  // our SIGINT/SIGTERM block (for the signalfd) must not survive into the child
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    if (const char* home = std::getenv("HOME"); home && *home)
+        posix_spawn_file_actions_addchdir_np(&actions, home);  // programs the user starts open in the home folder, not in the shell's own (~/.config/end4pC)
+    pid_t pid = 0;
+    posix_spawnp(&pid, argv[0], &actions, &attr, const_cast<char* const*>(argv.data()), environ);
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&actions);
 }
 void runDetached(std::initializer_list<const char*> args) { runDetachedArgs(std::vector<const char*>(args)); }
 
