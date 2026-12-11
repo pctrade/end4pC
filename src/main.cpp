@@ -33,6 +33,9 @@
 #include <sys/wait.h>
 #include <spawn.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
+#ifdef END4PC_HAVE_CAPTURE_PNG
+#include "capture_png.h"
+#endif
 #include <librsvg/rsvg.h>
 #include <sys/inotify.h>
 #include <sys/file.h>

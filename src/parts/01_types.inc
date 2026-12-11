@@ -970,7 +970,6 @@ struct Capture {
     bool configured = false;
     int w = 0, h = 0;
     cairo_surface_t* shot = nullptr;
-    std::string shotFile;
     std::vector<CapWindow> windows;
     std::vector<int> windowGroup[2];
     bool windowMenu = false, specialWindows = false, windowError = false, windowButtonHot = false;

@@ -9,6 +9,8 @@ pangocairo = dependency('pangocairo')
 pangoft2 = dependency('pangoft2')
 fontconfig = dependency('fontconfig')  # the shell font is chosen by an alias for "Sans" (src/shellfont.h)
 gdkpixbuf = dependency('gdk-pixbuf-2.0')
+capture_png = dependency('libpng', version: '>=1.6', required: false)
+capture_png_args = capture_png.found() ? ['-DEND4PC_HAVE_CAPTURE_PNG'] : []
 rsvg = dependency('librsvg-2.0')
 threads = dependency('threads')  # wallpaper decoding for transitions runs in worker threads
 udev = dependency('libudev', required: false)
@@ -58,8 +60,8 @@ else
 endif
 
 executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources,
-  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DEND4PC_HAVE_UDEV'] : []),
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads, udev] + wallpaper_egl_deps,
+  cpp_args: wallpaper_egl_args + capture_png_args + (udev.found() ? ['-DEND4PC_HAVE_UDEV'] : []),
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, capture_png, rsvg, xkb, sdbus, threads, udev] + wallpaper_egl_deps,
   install: false)
 
 executable('end4pC-settings', 'src/settings.cpp', generated,
@@ -107,6 +109,11 @@ test('textsel', executable('textsel-test', 'tests/text/test_textsel.cpp', instal
 # The geometry of the display arrangement editor (src/displaymap.h): `meson test -C build`, or tests/display/run.sh
 test('displaymap', executable('displaymap-test', 'tests/display/test_displaymap.cpp', install: false))
 
+if capture_png.found()
+  test('capture_png', executable('capture-png-test', 'tests/capture/test_capture_png.cpp',
+    dependencies: [pangocairo, capture_png], install: false))
+endif
+
 # The Freeform board of the Tools window: shapes, concept links, undo and the file form (src/freeform.h): `meson test -C build`, or tests/freeform/run.sh
 test('freeform', executable('freeform-test', 'tests/freeform/test_freeform.cpp', install: false))
 
@@ -131,8 +138,8 @@ test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp',
 # Headless media integration: real shell code with a temporary fake playerctl.
 test('media', executable('media-test', 'tests/media/test_media.cpp',
   'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated,
-  cpp_args: ['-O0', '-g0'],
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads],
+  cpp_args: ['-O0', '-g0'] + capture_png_args,
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, capture_png, rsvg, xkb, sdbus, threads],
   install: false))
 
 # The separate programs of the shell are optional (meson_options.txt): `apps` says which ones are built.

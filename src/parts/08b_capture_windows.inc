@@ -18,19 +18,28 @@ std::vector<CapWindow> capParseWindows(const std::string& rows, int monX, int mo
     return windows;
 }
 
-std::string capWindowMonitor(const std::string& name) {
-    return captureArgv({"sh", "-c", R"sh(
-        hyprctl -j monitors | jq -c --arg name "$1" 'first(.[] | select(.name == $name))'
-    )sh", "sh", name});
+std::string capHyprArray(const char* query) {
+    std::string json = hyprRequest(std::string("j/") + query);
+    const size_t first = json.find_first_not_of(" \t\r\n"), last = json.find_last_not_of(" \t\r\n");
+    if (first != std::string::npos && json[first] == '[' && json[last] == ']') return json;
+    return captureArgv({"hyprctl", "-j", query});
+}
+
+std::string capFocusedOutputInfo(std::string& monitor) {
+    if (wmKind() != Wm::Hyprland) return wmFocusedOutputInfo();
+    // The picker needs the workspace state from the same monitor we give grim.
+    const std::string fields = captureArgv({"jq", "-cr",
+        R"jq(first(.[] | select(.focused)) | "\(.name) \(.x) \(.y)", .)jq"}, capHyprArray("monitors"));
+    const size_t newline = fields.find('\n');
+    if (newline != std::string::npos) monitor = fields.substr(newline + 1);
+    return fields.substr(0, newline);
 }
 
 void capLoadWindows(Capture& c, const std::string& before) {
     if (before.empty()) return;
-    const std::string rows = captureArgv({"sh", "-c", R"sh(
-        clients=$(hyprctl -j clients) || exit 0
-        mon=$(hyprctl -j monitors | jq -c --arg name "$1" 'first(.[] | select(.name == $name))')
-        [ -n "$mon" ] || exit 0
-        printf '%s\n' "$clients" | jq -r --argjson before "$2" --argjson m "$mon" '
+    const std::string clients = capHyprArray("clients");
+    const std::string monitors = capHyprArray("monitors");
+    const std::string rows = captureArgv({"jq", "-nr", "--argjson", "before", before, R"jq(
             def clean: tostring | gsub("[[:cntrl:]]"; " ");
             def special:
                 .type == "special" or ((.name // "") | . == "special" or startswith("special:"));
@@ -41,7 +50,9 @@ void capLoadWindows(Capture& c, const std::string& before) {
                 else
                     ($a.id | type) == "number" and $a.id != 0 and $a.id == $b.id
                 end;
-            ($before.id == $m.id and ($m.id | type) == "number") as $same_monitor
+            first(input[] | select(.name == $before.name)) as $m
+            | input
+            | ($before.id == $m.id and ($m.id | type) == "number") as $same_monitor
             | same_workspace($before.specialWorkspace; $m.specialWorkspace) as $same_special
             | same_workspace($before.activeWorkspace; $m.activeWorkspace) as $same_regular
             | map(select(.mapped and (.size[0] > 0) and (.size[1] > 0))
@@ -57,8 +68,8 @@ void capLoadWindows(Capture& c, const std::string& before) {
                       (if (.focusHistoryID // -1) < 0 then 999999 else .focusHistoryID end))
             | .[] | [(.stableId // ""), ((if .title == "" then .class else .title end) // "Window" | clean),
                      (.workspace.name // "" | clean),
-                     .at[0], .at[1], .size[0], .size[1], .special, .visible] | @tsv'
-    )sh", "sh", c.monName, before});
+                     .at[0], .at[1], .size[0], .size[1], .special, .visible] | @tsv
+    )jq"}, monitors + "\n" + clients);
     c.windows = capParseWindows(rows, c.monX, c.monY);
     for (int i = 0; i < static_cast<int>(c.windows.size()); ++i)
         c.windowGroup[c.windows[i].special].push_back(i);
