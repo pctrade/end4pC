@@ -12,7 +12,7 @@ set -euo pipefail
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="$PROJECT/build"
 ROLLBACK="$BUILD/.rollback"
-BINS=(end4pC end4pC-settings end4pC-tools end4pC-lock end4pC-greet end4pC-play3r end4pC-fil3s end4pC-t3xt end4pC-imag3s end4pC-calculat3 end4pC-view3r end4pC-part3d end4pC-part3d-write end4pC-vid3os end4pC-softwar3)
+BINS=(end4pC end4pC-settings end4pC-tools end4pC-lock end4pC-greet end4pC-play3r end4pC-fil3s end4pC-t3xt end4pC-imag3s end4pC-calculat3 end4pC-view3r end4pC-part3d end4pC-part3d-write end4pC-diskmanag3r end4pC-diskmanag3r-write end4pC-vid3os end4pC-softwar3)
 
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; N=$'\e[0m'; else B= G= R= N=; fi
 die() { echo "${R}error:${N} $*" >&2; exit 1; }
@@ -42,6 +42,7 @@ if [ "$BACK" = 1 ]; then
     [ -f "$ROLLBACK/commit" ] || die "there is no previous version to go back to"
     git reset --hard "$(cat "$ROLLBACK/commit")" >/dev/null
     restore_bins
+    "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 || true
     say "went back to $(version)"
     restart_hint
     exit 0
@@ -112,7 +113,7 @@ say "${G}updated to $(version)${N}"
 "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 || true
 chosen="$(meson introspect "$BUILD" --buildoptions 2>/dev/null | python3 -c 'import json, sys; print(" ".join(next((o["value"] for o in json.load(sys.stdin) if o["name"] == "apps"), [])))' 2>/dev/null || true)"
 if [ -x "$BUILD/end4pC-play3r" ]; then
-    echo "The programs you chose (Play3r, Fil3s, T3xt...) are in your application menu: look for them in the launcher, or run  end4pC play3r / fil3s / t3xt / imag3s / calculat3 / view3r / part3d / vid3os / softwar3"
+    echo "The programs you chose (Play3r, Fil3s, T3xt...) are in your application menu: look for them in the launcher, or run  end4pC play3r / fil3s / t3xt / imag3s / calculat3 / view3r / diskmanag3r / vid3os / softwar3"
 elif [[ "$chosen" == *play3r* ]]; then
     echo "Play3r (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire; Fedora: dnf install ffmpeg-free-devel taglib-devel pipewire-devel), then  end4pC update  or  ninja -C $BUILD"
 fi

@@ -785,7 +785,7 @@ void openT3xt(const std::string& argument);
 void openImag3s(const std::string& argument);
 void openCalculat3(const std::string& argument);
 void openView3r(const std::string& argument);
-void openPart3d();
+void openDiskManag3r();
 void openVid3os(const std::string& argument);
 void openSoftwar3();
 pid_t mediaSend(App& app, std::initializer_list<const char*> args);

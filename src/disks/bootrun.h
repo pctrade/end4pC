@@ -52,7 +52,7 @@ std::string helperPath() {
     const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n <= 0) return "";
     const std::string self(buf, static_cast<size_t>(n));
-    return self.substr(0, self.rfind('/') + 1) + "end4pC-part3d-write";
+    return self.substr(0, self.rfind('/') + 1) + "end4pC-diskmanag3r-write";
 }
 
 std::string failText(const std::string& code) {

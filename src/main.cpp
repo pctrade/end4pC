@@ -238,7 +238,7 @@ void printUsage() {
         "  t3xt [file]                      the text editor (a new window, with the file open if given)\n"
         "  imag3s [picture]                 the image viewer (a new window, with the picture open if given)\n"
         "  calculat3 [expression]           the calculator (a new window, floating in the middle; starts on the expression if given)\n"
-        "  part3d                           the disk manager (a new window, floating in the middle; also makes bootable USB drives from an ISO)\n"
+        "  diskmanag3r                      Disk Manag3r (alias: part3d), the disk manager (a new window, floating in the middle; also makes bootable USB drives from an ISO)\n"
         "  view3r [file.pdf]                the PDF viewer (a new window, with the document open if given)\n"
         "  vid3os [video]                   the video player (a new window, playing the video if given)\n"
         "  softwar3                         the software store: Flatpak, pacman and the AUR (a new window)\n"

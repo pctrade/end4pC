@@ -9,4 +9,4 @@ calculat3 | Calculat3      | calculator
 view3r    | View3r         | document viewer (PDF)
 vid3os    | Vid3os         | video player
 softwar3  | Softwar3       | software store (Flatpak, repositories and the AUR)
-part3d    | Disk Manag3r   | disk manager and bootable USB maker
+diskmanag3r | Disk Manag3r   | disk manager and bootable USB maker

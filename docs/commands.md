@@ -62,7 +62,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `t3xt [file]` | The text editor: a new window, with that file open if given |
 | `imag3s [picture]` | The image viewer: a new window, with that picture open if given |
 | `calculat3 [expression]` | The calculator: a new window, floating in the middle, starting on that expression if given |
-| `part3d` | The disk manager: a new window, floating in the middle; it also makes bootable USB drives from an ISO |
+| `diskmanag3r` | The disk manager (alias `part3d`): a new window, floating in the middle; it also makes bootable USB drives from an ISO |
 | `view3r [file.pdf]` | The PDF viewer: a new window, with that document open if given |
 | `vid3os [video]` | The video player: a new window, playing that video if given |
 | `softwar3` | The software store: a new window |

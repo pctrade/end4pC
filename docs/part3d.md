@@ -2,11 +2,11 @@
 
 # Disk Manag3r: the disk manager
 
-A disk manager that is a program of its own (`end4pC-part3d`, or `end4pC part3d`), always floating in the middle of the screen. It shows the disks of the machine, their partitions and how full each one is, and it makes **bootable USB drives** from the ISO of a distribution. It uses no library for partitions: it reads what `lsblk` prints, in a thread of its own, and refreshes every two seconds, so a drive you plug in shows up by itself.
+A disk manager that is a program of its own (`end4pC-diskmanag3r`, or `end4pC diskmanag3r`), always floating in the middle of the screen. It shows the disks of the machine, their partitions and how full each one is, and it makes **bootable USB drives** from the ISO of a distribution. It uses no library for partitions: it reads what `lsblk` prints, in a thread of its own, and refreshes every two seconds, so a drive you plug in shows up by itself.
 
 ## Launching it
 
-**Application menu / launcher:** look for **Disk Manag3r**. From a terminal or a key bind: `end4pC part3d`.
+**Application menu / launcher:** look for **Disk Manag3r**. From a terminal or a key bind: `end4pC diskmanag3r`. Existing bindings using `end4pC part3d` also work.
 
 ## Reading the disks
 
@@ -26,4 +26,4 @@ Select a USB or removable drive and press **Bootable USB**.
 
 ### What protects your disks
 
-The program that writes (`end4pC-part3d-write`) runs as root and does not trust the window: it looks at the drive again by itself and refuses unless it is a whole USB or removable drive that is not read-only, is not optical, and holds nothing of the running system (nothing mounted on `/`, `/boot`, `/boot/efi`, `/efi`, `/home`, `/usr`, `/var`, `/etc`, `/opt`, `/nix` and no swap). It also refuses a drive whose size is not the one the window showed (another drive took the name), opens the device exclusively (it fails when something still uses it), unmounts its partitions first, and reads the image with your permissions, not root's. Internal disks are never offered. These rules are in `src/disks/diskmodel.h` and `src/disks/bootimage.h` and are tested (`meson test -C build disks`).
+The program that writes (`end4pC-diskmanag3r-write`) runs as root and does not trust the window: it looks at the drive again by itself and refuses unless it is a whole USB or removable drive that is not read-only, is not optical, and holds nothing of the running system (nothing mounted on `/`, `/boot`, `/boot/efi`, `/efi`, `/home`, `/usr`, `/var`, `/etc`, `/opt`, `/nix` and no swap). It also refuses a drive whose size is not the one the window showed (another drive took the name), opens the device exclusively (it fails when something still uses it), unmounts its partitions first, and reads the image with your permissions, not root's. Internal disks are never offered. These rules are in `src/disks/diskmodel.h` and `src/disks/bootimage.h` and are tested (`meson test -C build disks`).

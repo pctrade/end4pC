@@ -667,6 +667,7 @@ choose_shell_apps() {
             all) SHELL_APPS=("${ids[@]}") ;;
             none|"") ;;
             *) for wanted in ${APPS_ARG//,/ }; do
+                   [ "$wanted" != part3d ] || wanted=diskmanag3r
                    [[ " ${ids[*]} " == *" $wanted "* ]] || die "--apps: unknown program '$wanted' (the ones there are: ${ids[*]}, or all, or none)"
                    SHELL_APPS+=("$wanted")
                done ;;
@@ -739,7 +740,7 @@ if [ "$DO_BUILD" = 1 ]; then
             if [ -x "build/end4pC-$id" ]; then built+=("${APP_NAMES[$id]}"); else missing+=("${APP_NAMES[$id]}"); fi
         done
         if [ "${#built[@]}" -gt 0 ]; then
-            "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null && echo "    installed: ${built[*]}: find them in the launcher, or run  end4pC <name>  (play3r, fil3s, t3xt, imag3s, calculat3, view3r, vid3os, softwar3, part3d)"
+            "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null && echo "    installed: ${built[*]}: find them in the launcher, or run  end4pC <name>  (play3r, fil3s, t3xt, imag3s, calculat3, view3r, vid3os, softwar3, diskmanag3r)"
         fi
         [ "${#missing[@]}" -eq 0 ] || warn "not built (a library is missing): ${missing[*]}  (install it, then run  ninja -C build)"
     fi

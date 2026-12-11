@@ -537,8 +537,9 @@ void handleClient(App& app, int listenFd) {
         openView3r(cmd.size() > 7 ? cmd.substr(7) : "");
         reply = "ok";
     }
-    else if (cmd == "part3d" || cmd.rfind("part3d ", 0) == 0) {
-        openPart3d();
+    else if (cmd == "diskmanag3r" || cmd.rfind("diskmanag3r ", 0) == 0 ||
+             cmd == "part3d" || cmd.rfind("part3d ", 0) == 0) {
+        openDiskManag3r();
         reply = "ok";
     }
     else if (cmd == "tools" || cmd.rfind("tools ", 0) == 0) {

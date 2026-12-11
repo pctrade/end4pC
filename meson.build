@@ -204,13 +204,13 @@ if 'calculat3' in apps
   test('calc', executable('calc-test', 'tests/calc/test_calc.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
-if 'part3d' in apps
+if 'diskmanag3r' in apps or 'part3d' in apps
   # Disk Manag3r: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
-  executable('end4pC-part3d', 'src/disks/part3d.cpp', generated,
+  executable('end4pC-diskmanag3r', 'src/disks/part3d.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
     install: false)
   # The program that runs as root to write an image to a drive (started with pkexec by Disk Manag3r); it checks the drive again by itself.
-  executable('end4pC-part3d-write', 'src/disks/bootwrite.cpp', install: false)
+  executable('end4pC-diskmanag3r-write', 'src/disks/bootwrite.cpp', install: false)
   test('disks', executable('disks-test', 'tests/disks/test_disks.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 

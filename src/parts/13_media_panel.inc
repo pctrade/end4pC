@@ -1419,12 +1419,12 @@ void openView3r(const std::string& argument) {
     else runDetached({path.c_str(), argument.c_str()});
 }
 
-// The disk manager (end4pC-part3d): every call opens a window.
-void openPart3d() {
+// The disk manager (end4pC-diskmanag3r): every call opens a window.
+void openDiskManag3r() {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-part3d";
+    path = path.substr(0, path.rfind('/') + 1) + "end4pC-diskmanag3r";
     runDetached({path.c_str()});
 }
 

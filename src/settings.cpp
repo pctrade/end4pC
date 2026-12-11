@@ -2569,7 +2569,9 @@ void rebuildRuleRows() {
                 const std::string dir = n > 0 ? std::string(exe, static_cast<size_t>(n)).substr(0, std::string(exe, static_cast<size_t>(n)).rfind('/') + 1) : "";
                 for (const char* name : {"settings", "tools", "play3r", "fil3s", "t3xt", "imag3s", "calculat3", "view3r", "part3d", "vid3os", "softwar3"}) {
                     const std::string cls = std::string("end4pC-") + name;
-                    if (!dir.empty() && access((dir + cls).c_str(), X_OK) == 0 && seen.insert(cls).second) r.opts.push_back({cls, cls});
+                    // Keep the Disk Manag3r window class for existing compositor rules.
+                    const std::string binary = cls == "end4pC-part3d" ? "end4pC-diskmanag3r" : cls;
+                    if (!dir.empty() && access((dir + binary).c_str(), X_OK) == 0 && seen.insert(cls).second) r.opts.push_back({cls, cls});
                 }
             }
             std::sort(r.opts.begin(), r.opts.end());

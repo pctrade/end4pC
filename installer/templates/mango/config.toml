@@ -101,7 +101,7 @@ apps = "@HOME@/.config/end4pC/build/end4pC"
 # Shell applications
 "SUPER+ALT+t" = "spawn,$apps t3xt"
 "SUPER+ALT+c" = "spawn,$apps calculat3"
-"SUPER+ALT+p" = "spawn,$apps part3d"
+"SUPER+ALT+p" = "spawn,$apps diskmanag3r"
 "SUPER+ALT+o" = "spawn,$apps view3r"
 "SUPER+ALT+v" = "spawn,$apps vid3os"
 "SUPER+ALT+s" = "spawn,$apps softwar3"

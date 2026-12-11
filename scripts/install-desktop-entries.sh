@@ -8,7 +8,10 @@ target="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$target"
 for template in "$dir"/assets/end4pC-*.desktop; do
     name=$(basename "$template" .desktop)          # end4pC-play3r
-    [ -x "$dir/build/$name" ] || continue          # only what was built
+    binary=$name
+    # Preserve the launcher ID and existing pinned entries across the rename.
+    [ "$name" != end4pC-part3d ] || binary=end4pC-diskmanag3r
+    [ -x "$dir/build/$binary" ] || continue
     grep -v '^# @DIR@' "$template" | sed "s|@DIR@|$dir|g" > "$target/$name.desktop"
     echo "in the application menu: $target/$name.desktop"
 done

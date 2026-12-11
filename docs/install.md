@@ -89,8 +89,8 @@ Binaries produced in `build/`:
 | `end4pC-t3xt` | The text editor |
 | `end4pC-imag3s` | The image viewer |
 | `end4pC-calculat3` | The calculator |
-| `end4pC-part3d` | The disk manager (reads `lsblk`; making a bootable USB uses `pkexec`, `umount` and `zenity` or the file chooser) |
-| `end4pC-part3d-write` | The part of Disk Manag3r that writes an image to a USB drive, as root, through `pkexec` |
+| `end4pC-diskmanag3r` | The disk manager (reads `lsblk`; making a bootable USB uses `pkexec`, `umount` and `zenity` or the file chooser) |
+| `end4pC-diskmanag3r-write` | The part of Disk Manag3r that writes an image to a USB drive, as root, through `pkexec` |
 | `end4pC-view3r` | The PDF viewer (needs `poppler-glib`; it is not built without it) |
 | `end4pC-vid3os` | The video player (needs `libmpv`, in the `mpv` package) |
 | `end4pC-softwar3` | The software store (uses `flatpak`, `pacman`, and `yay` or `paru` for the AUR, if you have them) |

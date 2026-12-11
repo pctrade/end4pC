@@ -1,7 +1,7 @@
 // Disk Manag3r: the disk manager of the shell. A window of its own (a separate program, like Calculat3, View3r, Fil3s and Play3r): it shows the disks of the
 // machine, their partitions and how full each one is. `lsblk` reads them in a thread of its own; what may be written to is decided in diskmodel.h (tested).
 // No toolkit. Always floating (a rule of the Hyprland config). It writes to a disk only to make a bootable USB drive: a separate program (bootwrite.cpp) does it as root and checks the drive again.
-//   end4pC-part3d     opens on the first disk that is not the system one
+//   end4pC-diskmanag3r     opens on the first disk that is not the system one
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
