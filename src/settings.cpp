@@ -515,6 +515,7 @@ std::vector<Page> makePages() {
         {Toggle, "aiCodexResets", "Codex resets", "Show the usage resets available on your account, as a number on the icon and a list in the popup. To know them it asks Codex over the network with your own login, every 5 minutes (read only). Off unless you switch it on.", {}},
         {Choice, "aiCodexPercent", "Codex percentage", "Show the percentage left or used for Codex.", {{"available", "Remaining"}, {"used", "Used"}}},
         {Choice, "aiCodexResetFormat", "Codex reset time format", "Show how long until each limit resets, or show the local reset time with a date for the weekly limit.", {{"countdown", "Countdown"}, {"local", "Local time"}}},
+        {Choice, "aiCodexDateFormat", "Codex reset date format", "Choose how dates appear for the weekly limit and available reset expiries.", {{"dmy", "DD/MM/YYYY"}, {"mdy", "MM/DD/YYYY"}, {"ymd", "YYYY-MM-DD"}}},
         {Choice, "aiCodexWindow", "Codex bar limit", "Choose which Codex limit the bar displays.", {{"5h", "5h"}, {"weekly", "Weekly"}}},
     }});
     p.push_back({"Interface", "layers-minimalistic", {
@@ -957,6 +958,7 @@ void loadConfig() {
     g.val.insert({"aiCodexResets", "0"});
     g.val.insert({"aiCodexWindow", "5h"});
     g.val.insert({"aiCodexResetFormat", "countdown"});
+    g.val.insert({"aiCodexDateFormat", "dmy"});
     g.val.insert({"lyricsProvider", "auto"});
     g.val.insert({"updatesEnable", "1"});
     for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"hotCornerWidth", "6"}, {"hotCornerHeight", "6"}, {"hotCornerVisible", "0"}, {"hotCornerHover", "0"}}) g.val.insert(d);
@@ -3075,6 +3077,9 @@ bool rowAvailable(const Row& r) {
     }
     for (const char* k : {"resCpu", "resRam", "resTemp", "resDisk", "resSwap", "resValue", "resInterval", "resWarnCpu", "resWarnMem", "resWarnSwap"})
         if (r.key == k) return moduleUsed("resources");
+    if (r.key == "aiCodexDateFormat")
+        return moduleUsed("aiusage") && g.val["aiCodex"] == "1" &&
+               (g.val["aiCodexResetFormat"] == "local" || g.val["aiCodexResets"] == "1");
     if (r.key == "aiCodexWindow" || r.key == "aiCodexResetFormat" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return moduleUsed("aiusage") && g.val["aiCodex"] == "1";
     if (r.key == "aiClaude" || r.key == "aiCodex" || r.key == "aiTokenLimit") return moduleUsed("aiusage");
     return true;

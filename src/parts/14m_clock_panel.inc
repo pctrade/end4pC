@@ -694,16 +694,21 @@ double clkCodexHeroHeight(const App& app, const ClockPanel& panel) {
     return footer + 46 + rows * kCodexResetRowH;
 }
 
+std::string clkCodexDate(const Config& cfg, const std::tm& local) {
+    const auto& format = cfg.aiCodexDateFormat;
+    return clkFormat(format == "mdy" ? "%m/%d/%Y" : format == "ymd" ? "%Y-%m-%d" : "%d/%m/%Y", local);
+}
+
 std::string clkCodexExpiry(const App& app, long long timestamp) {
     if (timestamp == 0) return i18n::tr("No expiry");
     if (timestamp < 0) return i18n::tr("Expiry unavailable");
     const auto time = static_cast<std::time_t>(timestamp);
     std::tm local{};
     if (!localtime_r(&time, &local)) return i18n::tr("Expiry unavailable");
-    char date[96]{};
-    if (!std::strftime(date, sizeof date, app.cfg.clock24 ? "%x %H:%M" : "%x %I:%M %p", &local))
-        return i18n::tr("Expiry unavailable");
-    return date;
+    const std::string date = clkCodexDate(app.cfg, local);
+    const std::string clock = clkFormat(app.cfg.clock24 ? "%H:%M" : "%I:%M %p", local);
+    if (date.empty() || clock.empty()) return i18n::tr("Expiry unavailable");
+    return date + " " + clock;
 }
 
 std::string clkCodexResetLabel(const Config& cfg, const App::BarAi& usage, bool weekly, std::time_t now) {
@@ -719,7 +724,7 @@ std::string clkCodexResetLabel(const Config& cfg, const App::BarAi& usage, bool 
     if (!cfg.clock24 && clock.front() == '0') clock.erase(0, 1);
     std::string label = std::string(i18n::tr("resets at")) + " " + clock;
     if (weekly) {
-        const std::string date = clkFormat("%b %e", local);
+        const std::string date = clkCodexDate(cfg, local);
         if (!date.empty()) label += " " + std::string(i18n::tr("on")) + " " + date;
     }
     return label;

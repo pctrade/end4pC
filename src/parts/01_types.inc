@@ -452,6 +452,7 @@ struct Config {
     std::string aiCodexPercent = "used";
     std::string aiCodexWindow = "5h";
     std::string aiCodexResetFormat = "countdown";
+    std::string aiCodexDateFormat = "dmy";
     int aiTokenLimit = 1000;
     std::string resStyle = "filled";
     int weatherTheme = 0;
