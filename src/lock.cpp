@@ -149,15 +149,20 @@ Color color(const std::string& n) {
     return n.rfind("on_", 0) == 0 ? Color{0.9, 0.9, 0.9} : Color{0.12, 0.12, 0.12};
 }
 
+std::string g_keyboardIconStyle = "broken";
+
 cairo_surface_t* iconMask(const std::string& name, int size, bool solid = false) {
     static std::map<std::string, cairo_surface_t*> cache;
     const std::string key = name + "/" + std::to_string(size) + (solid ? "s" : "");
     if (auto it = cache.find(key); it != cache.end()) return it->second;
-    cairo_surface_t* mask = nullptr;
+    const bool keyboard = name == "keyboard" && !solid;
+    cairo_surface_t* mask = keyboard ? matsym::makeMask(name, false, size) : nullptr;
     // (two arrays that last: the lists written inside the `for` were gone before its first turn, unless the compiler follows C++23 there)
     static const char* const kSolidFirst[] = {"bold", "outline", "broken"};
     static const char* const kBrokenFirst[] = {"broken", "outline", "bold"};
-    for (const char* style : solid ? kSolidFirst : kBrokenFirst) {
+    const char* const keyboardStyles[] = {g_keyboardIconStyle.c_str(), "outline", "bold"};
+    for (const char* style : solid ? kSolidFirst : keyboard ? keyboardStyles : kBrokenFirst) {
+        if (mask) break;
         const std::string path = assetsDir() + "/icons/" + style + "/" + name + ".svg";
         if (access(path.c_str(), R_OK) != 0) continue;
         RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr);
@@ -1349,12 +1354,15 @@ void watchFcitxTray(std::stop_token stop) {
             (props && (!previous || !g_variant_equal(props.get(), previous.get())));
         if (changed && props) {
             const char* iconName = nullptr;
-            if (g_variant_lookup(props.get(), "IconName", "&s", &iconName) && *iconName) {
+            g_variant_lookup(props.get(), "IconName", "&s", &iconName);
+            // Like the bar tray, use the shell glyph for generic keyboard indicators.
+            const bool shellKeyboard = iconName && std::string_view(iconName).find("keyboard") != std::string_view::npos;
+            if (!shellKeyboard && iconName && *iconName) {
                 const std::string image = icon_theme::lookup(iconName, 32, homeDir());
                 item.symbolic = std::string_view(iconName).ends_with("-symbolic");
                 if (!image.empty()) item.icon = {loadCover(image, 32, 32), cairo_surface_destroy};
             }
-            if (!item.icon) {
+            if (!shellKeyboard && !item.icon) {
                 item.icon = {readTrayPixmap(props.get()), cairo_surface_destroy};
                 item.symbolic = false;
             }
@@ -2365,6 +2373,12 @@ int main(int argc, char** argv) {
         const std::string cd = configFile().substr(0, configFile().rfind('/'));
         i18n::load(lang, assetsDir(), cd + "/i18n");
     }
+    std::string iconStyle, materialIcons;
+    if (jsonValue(config, "iconStyle", iconStyle) &&
+        (iconStyle == "outline" || iconStyle == "broken" || iconStyle == "line-duotone" || iconStyle == "bold-duotone"))
+        g_keyboardIconStyle = iconStyle;
+    matsym::assetsDir() = assetsDir();
+    matsym::enabled() = jsonValue(config, "materialIcons", materialIcons) && materialIcons == "1";
     readClockConfig(config);
     g.sharedWallpaper = readFile(stateDir() + "/wallpaper.txt");
     while (!g.sharedWallpaper.empty() && (g.sharedWallpaper.back() == '\n' || g.sharedWallpaper.back() == '\r'))
