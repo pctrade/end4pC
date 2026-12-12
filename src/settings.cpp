@@ -2748,11 +2748,8 @@ void refreshSysLive(SysInfo& info) {
     info.stamp = Clock::now();
 }
 
-std::future<SysInfo> g_aboutPending;
-SysInfo readSysInfo() {
-    SysInfo s;
-    s.loaded = true;
-    const std::string osr = readFile("/etc/os-release");
+void readDistroInfo(SysInfo& s) {
+    const std::string osr = "\n" + readFile("/etc/os-release");
     auto field = [&](const std::string& key) {
         const size_t p = osr.find("\n" + key + "=");
         if (p == std::string::npos) return std::string();
@@ -2763,6 +2760,11 @@ SysInfo readSysInfo() {
     };
     if (const std::string v = field("PRETTY_NAME"); !v.empty()) s.distro = v;
     if (const std::string v = field("ID"); !v.empty()) s.distroId = v;
+}
+
+std::future<SysInfo> g_aboutPending;
+SysInfo readSysInfo(SysInfo s) {
+    s.loaded = true;
     s.host = runLine("cat /etc/hostname 2>/dev/null");
     passwd record{}, *user = nullptr;
     char userBuffer[4096];
@@ -2798,7 +2800,9 @@ SysInfo readSysInfo() {
 void loadSysInfo() {
     if (g_sys.loaded) return;
     if (!g_aboutPending.valid()) {
-        g_aboutPending = std::async(std::launch::async, readSysInfo);
+        // The About header can show its identity before the slower probes finish.
+        readDistroInfo(g_sys);
+        g_aboutPending = std::async(std::launch::async, readSysInfo, g_sys);
         return;
     }
     if (g_aboutPending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
@@ -2807,8 +2811,9 @@ void loadSysInfo() {
 }
 
 cairo_surface_t* distroMask(int size) {
-    static std::map<int, cairo_surface_t*> cache;
-    if (auto it = cache.find(size); it != cache.end()) return it->second;
+    static std::map<std::pair<std::string, int>, cairo_surface_t*> cache;
+    const auto key = std::pair{g_sys.distroId, size};
+    if (auto it = cache.find(key); it != cache.end()) return it->second;
     cairo_surface_t* mask = nullptr;
     for (const std::string& id : {g_sys.distroId, std::string("arch")}) {
         const std::string path = assetsDir() + "/distro/" + id + "-symbolic.svg";
@@ -2823,7 +2828,7 @@ cairo_surface_t* distroMask(int size) {
             break;
         }
     }
-    cache[size] = mask;
+    cache[key] = mask;
     return mask;
 }
 
