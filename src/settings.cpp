@@ -3642,10 +3642,17 @@ Layout layoutPage(int pi) {
             }
             ch = ly + kChoiceBtnH;
         } else if (r.kind == Split) {
-            double widest = 0;
-            for (const auto& o : r.opts) { double tw = 0, h2 = 0; measure(o.second, 14, false, 0, tw, h2); widest = std::max(widest, tw); }
-            const double bw = r.splitW > 0 ? std::min(r.splitW, ctrlW) : std::clamp(widest + 36 + 56, 200.0, ctrlW);
-            const bool open = g_splitOpen == r.key;
+            double bw = std::min(r.splitW, ctrlW);
+            if (r.splitW <= 0) {
+                double widest = 0;
+                for (const auto& o : r.opts) {
+                    double tw = 0, h2 = 0;
+                    measure(o.second, 14, false, 0, tw, h2);
+                    widest = std::max(widest, tw);
+                    if (widest + 92 >= ctrlW) break;
+                }
+                bw = std::min(ctrlW, std::max(200.0, widest + 92));
+            }
             chips.push_back({ctrlW - bw, 0, bw, 40});
             ch = 40;
         } else if (r.kind == Text || r.kind == Action) ch = 38;
@@ -3696,6 +3703,13 @@ std::string g_splitQuery;
 size_t g_splitCaret = 0, g_splitAnchor = 0;
 int g_splitSel = 0;  // the highlighted match when the arrows are used
 bool g_splitKb = false;
+struct SplitLayoutCache {
+    Opts options;
+    std::string query;
+    std::vector<size_t> matches;
+    double maxWidth = 0, labelWidth = 0;
+} g_splitLayout;
+
 std::string lowerAscii(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
@@ -3715,6 +3729,7 @@ const Row* splitRowOpen() {
     return nullptr;
 }
 void splitOpenReset() {
+    g_splitLayout = {};
     g_splitQuery.clear();
     g_splitCaret = g_splitAnchor = 0;
     g_splitSel = 0;
@@ -4473,24 +4488,52 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             if (r.kind != Split || r.key != g_splitOpen || !rowShown(pi, r)) continue;
             const RowLayout& rl = L.rows[i];
             const double oy = -scroll;
-            const Rect bt = {rl.chips[0].x, rl.chips[0].y + oy, rl.chips[0].w, 40};
+            Rect bt = {rl.chips[0].x, rl.chips[0].y + oy, rl.chips[0].w, 40};
+            // Keep the control at its usual width. The open menu can grow toward the left.
+            constexpr double labelInset = 12, checkGutter = 48;
+            const double right = bt.x + bt.w, maxWidth = right - kPadX;
+            auto& cached = g_splitLayout;
+            const bool optionsChanged = cached.options != r.opts;
+            if (optionsChanged) cached.options = r.opts;
+            if (optionsChanged || cached.maxWidth != maxWidth) {
+                cached.maxWidth = maxWidth;
+                cached.labelWidth = 0;
+                for (const auto& option : r.opts) {
+                    double labelW = 0, labelH = 0;
+                    measure(option.second, 16, false, 0, labelW, labelH);
+                    cached.labelWidth = std::max(cached.labelWidth, labelW);
+                    if (cached.labelWidth + labelInset + checkGutter >= maxWidth) break;
+                }
+            }
+            bt.w = std::min(maxWidth, std::max(bt.w, cached.labelWidth + labelInset + checkGutter));
+            bt.x = right - bt.w;
             const bool searchable = r.opts.size() > kSplitSearchMin;
-            const std::vector<size_t> shownOpts = searchable ? splitMatches(r) : std::vector<size_t>{};
-            const size_t nShown = searchable ? shownOpts.size() : r.opts.size();
+            const bool filtering = searchable && !g_splitQuery.empty();
+            if (optionsChanged || cached.query != g_splitQuery) {
+                cached.query = g_splitQuery;
+                cached.matches = filtering ? splitMatches(r) : std::vector<size_t>{};
+            }
+            const size_t nShown = filtering ? cached.matches.size() : r.opts.size();
             const double itemH = 48, headH = searchable ? kSplitSearchH : 0, fullH = headH + std::max<size_t>(nShown, searchable ? 1 : 0) * itemH + 16;
             const double below = cardH() - (bt.y + bt.h + 6) - 12, above = bt.y - 6 - 12;
             const bool down = below >= std::min(fullH, 180.0) || below >= above;
             const double h = std::min({fullH, searchable ? 380.0 : 320.0, std::max(80.0, down ? below : above)});
             const double ly = down ? bt.y + bt.h + 6 : bt.y - 6 - h;
             g_splitScroll = std::clamp(g_splitScroll, 0.0, std::max(0.0, fullH - h));
-            const double e = 1 - std::pow(1 - g_splitT, 3), sc = 0.85 + 0.15 * e;
+            const double e = 1 - std::pow(1 - g_splitT, 3);
             if (live) g_splitRect = {bt.x, ly, bt.w, h};
-            cairo_push_group(cr);
+            const bool opening = g_splitT < 1;
             cairo_save(cr);
-            const double ax = bt.x + bt.w / 2, ay = down ? ly : ly + h;
-            cairo_translate(cr, ax, ay);
-            cairo_scale(cr, sc, sc);
-            cairo_translate(cr, -ax, -ay);
+            if (opening) {
+                // The animation stays inside the final menu bounds, including its shadow.
+                cairo_rectangle(cr, bt.x - 1, ly - 1, bt.w + 3, h + 5);
+                cairo_clip(cr);
+                cairo_push_group(cr);
+            }
+            cairo_save(cr);
+            const double scale = hidpi::scaleOf(cr);
+            const double shift = std::round((1 - e) * 8 * scale) / scale;
+            cairo_translate(cr, 0, down ? -shift : shift);
             rrect(cr, bt.x + 1, ly + 3, bt.w, h, kMenuRadius);
             src(cr, Color{0, 0, 0}, 0.22);
             cairo_fill(cr);
@@ -4503,13 +4546,18 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             const std::string cur = valStr(r);
             const Color tonal = g.color("secondary_container"), onTonal = g.color("on_secondary_container");
             if (live) g.hits.push_back({{bt.x, ly - oy, bt.w, h}, static_cast<int>(i), -3, Split});
-            if (searchable && shownOpts.empty()) {
+            if (filtering && nShown == 0) {
                 double nw = 0, nh = 0;
                 measure("No results", 14, false, 0, nw, nh);
                 text(cr, "No results", bt.x + (bt.w - nw) / 2, ly + headH + 8 + (itemH - nh) / 2, 14, false, g.color("on_surface_variant"));
             }
-            for (size_t mi = 0; mi < nShown; mi++) {
-                const size_t o = searchable ? shownOpts[mi] : mi;
+            double sampleW = 0, lineH = 0;
+            measure("Ag", 16, false, 0, sampleW, lineH);
+            const size_t first = static_cast<size_t>(std::max(0.0, std::floor((g_splitScroll - 8) / itemH)));
+            const size_t end = std::min(nShown, static_cast<size_t>(std::max(0.0,
+                std::ceil((g_splitScroll + h - headH - 8) / itemH))));
+            for (size_t mi = first; mi < end; mi++) {
+                const size_t o = filtering ? cached.matches[mi] : mi;
                 const double iy = ly + headH + 8 + mi * itemH - g_splitScroll;
                 if (iy + itemH < ly + headH || iy > ly + h) continue;
                 const bool active = r.opts[o].first == cur;
@@ -4520,9 +4568,8 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 }
                 if (active) { cairo_rectangle(cr, bt.x, iy, bt.w, itemH); src(cr, tonal); cairo_fill(cr); }
                 if (hot) { cairo_rectangle(cr, bt.x, iy, bt.w, itemH); src(cr, active ? onTonal : onSurface, 0.08); cairo_fill(cr); }
-                double lw = 0, lh = 0;
-                measure(r.opts[o].second, 16, false, 0, lw, lh);
-                text(cr, r.opts[o].second, bt.x + 12, iy + (itemH - lh) / 2, 16, false, active ? onTonal : onSurface, bt.w - 12 - (active ? 48 : 24));
+                textFit(cr, r.opts[o].second, bt.x + labelInset, iy + (itemH - lineH) / 2,
+                        bt.w - labelInset - checkGutter, 16, false, active ? onTonal : onSurface, 1);
                 if (active) icon(cr, "check-circle", bt.x + bt.w - 36, iy + (itemH - 20) / 2, 20, onTonal, true);
             }
             if (searchable) {  // the search field: it stays at the top while the list scrolls under it
@@ -4555,8 +4602,11 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 cairo_fill(cr);
             }
             cairo_restore(cr);
-            cairo_pop_group_to_source(cr);
-            cairo_paint_with_alpha(cr, e);
+            if (opening) {
+                cairo_pop_group_to_source(cr);
+                cairo_paint_with_alpha(cr, e);
+            }
+            cairo_restore(cr);
         }
     }
 
@@ -4930,6 +4980,7 @@ void textFit(cairo_t* cr, const std::string& s, double x, double y, double w, do
     setFont(l, px, bold);
     pango_layout_set_width(l, static_cast<int>(w * PANGO_SCALE));
     pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
+    pango_layout_set_single_paragraph_mode(l, TRUE);
     pango_layout_set_text(l, s.c_str(), static_cast<int>(s.size()));
     src(cr, c, alpha);
     cairo_move_to(cr, x, y);
@@ -5029,13 +5080,19 @@ void drawSearchPill(cairo_t* cr) {
 }
 
 void motion();
+hidpi::FrameSlot g_settingsMenuFrames[2];
 void render() {
     if (!g.configured || !g.surface) return;
     g_galMade = 0;
     syncTabAnims();
     const int W = g.width, H = g.height;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, g.scale.factor(), "end4pC-settings")) return;
+    hidpi::FrameSlot* slot = nullptr;
+    if (!g_splitOpen.empty())
+        slot = hidpi::acquire(g_settingsMenuFrames, g.shm, W, H, g.scale.factor(), "end4pC-settings-menu");
+    else for (auto& frame : g_settingsMenuFrames) frame.clear();
+    hidpi::Frame temporary;
+    hidpi::Frame& hf = slot ? slot->frame : temporary;
+    if (!slot && !hidpi::begin(hf, W, H, g.scale.factor(), "end4pC-settings")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
 
@@ -5188,9 +5245,16 @@ void render() {
     }
     drawSearchPill(cr);
     cairo_destroy(cr);
-    wl_buffer* buf = hidpi::buffer(hf, g.shm);
-    if (!buf) return;
-    wl_buffer_add_listener(buf, &kBufferListener, nullptr);
+    wl_buffer* buf;
+    if (slot) {
+        cairo_surface_flush(hf.surface);
+        slot->busy = true;
+        buf = slot->output;
+    } else {
+        buf = hidpi::buffer(hf, g.shm);
+        if (!buf) return;
+        wl_buffer_add_listener(buf, &kBufferListener, nullptr);
+    }
     hidpi::present(g.surface, buf, hf, g.scale);
     g.dirty = false;
     if (!g.drag.on && g.dragHit < 0 && g.animT >= 1) motion();
@@ -6067,6 +6131,7 @@ int main() {
     const std::string openingPage = g.pages[g.page].name;
     if (openingPage == "System" || openingPage == "General" || openingPage == "Interface") loadSystem();
     bool firstFrame = true;
+    Clock::time_point frameStart{};
 
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
@@ -6085,7 +6150,11 @@ int main() {
 
         const auto before = Clock::now();
         int timeout = 1000;
-        if (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1)) timeout = 16;
+        if (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1)) {
+            // Budget the next frame from the start of the previous draw, not from its end.
+            const auto nextFrame = frameStart + std::chrono::milliseconds(16);
+            timeout = std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - before).count(), 0, 16);
+        }
         else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy()) timeout = 200;
         if (g_sysBundle.valid() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
@@ -6098,6 +6167,7 @@ int main() {
         if (pfd.revents & (POLLERR | POLLHUP)) break;
 
         if (firstFrame && g.configured) {
+            frameStart = Clock::now();
             render();
             wl_display_flush(g.display);
             firstFrame = false;
@@ -6142,7 +6212,7 @@ int main() {
             g.dirty = true;
         }
         if (!g_splitOpen.empty() && g_splitT < 1) {
-            g_splitT = std::min(1.0, std::chrono::duration<double>(now - g_splitStart).count() / 0.18);
+            g_splitT = std::min(1.0, std::chrono::duration<double>(now - g_splitStart).count() / 0.14);
             g.dirty = true;
         }
         if (g.animT < 1) {
@@ -6193,10 +6263,11 @@ int main() {
             }
         }
         if (g_scrollEl.step() | g_searchEl.step()) g.dirty = true;
-        if (g.dirty) render();
+        if (g.dirty) { frameStart = Clock::now(); render(); }
     }
 
     if (g.focusRow >= 0) commitText();
+    for (auto& frame : g_settingsMenuFrames) frame.clear();
     wl_display_disconnect(g.display);
     return 0;
 }
