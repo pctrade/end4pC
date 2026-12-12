@@ -626,7 +626,10 @@ void drawCapture(App& app) {
             bubbleShow(c.bubble, std::string("rec") + std::to_string(c.hoverBtn) + tip, tip, r.x, r.y, r.w, r.h, W, H);
         } else if (!c.record && c.hoverBtn >= 0 && c.hoverBtn < kCapBtnCount && capBarsShown(c)) {
             const Rect r = capGeom(c).btn[c.hoverBtn];
-            bubbleShow(c.bubble, std::string("cap") + std::to_string(c.hoverBtn), names[c.hoverBtn], r.x, r.y, r.w, r.h, W, H);
+            const char* tip = c.hoverBtn == bSave
+                ? i18n::tr(app.cfg.screenshotCopy ? "Copy and Save  (Ctrl+S)" : "Save  (Ctrl+S)")
+                : names[c.hoverBtn];
+            bubbleShow(c.bubble, std::string("cap") + std::to_string(c.hoverBtn), tip, r.x, r.y, r.w, r.h, W, H);
         } else bubbleHide(c.bubble);
         const Color bg = app.color("inverse_surface"), fg = app.color("inverse_on_surface");
         c.bubbleMoving = bubbleDraw(cr, c.bubble, {bg.r, bg.g, bg.b}, {fg.r, fg.g, fg.b}, &c.bubbleBounds, 0.18);
