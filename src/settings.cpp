@@ -40,6 +40,7 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <future>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -340,7 +341,7 @@ std::vector<Row> hyprRows() {
     return r;
 }
 
-std::string captureCmd(const std::string& cmd);
+std::string runCapture(const std::string& cmd);
 bool isNiriKey(const std::string& k) { return k.compare(0, 5, "niri:") == 0; }
 bool isMangoKey(const std::string& k) { return k.compare(0, 6, "mango:") == 0; }
 std::vector<Row> niriRows() {
@@ -1155,9 +1156,6 @@ void loadConfig() {
     if (g_profPic != (g.val.count("avatarPicture") ? g.val["avatarPicture"] : "") || g_profName != (g.val.count("displayName") ? g.val["displayName"] : "")) loadProfile();
 }
 
-std::mutex g_preMx;
-std::map<std::string, std::string> g_pre;
-std::thread g_preThread;
 std::string runCapture(const std::string& cmd) {
     std::string out;
     if (FILE* f = popen(cmd.c_str(), "r")) {
@@ -1168,15 +1166,6 @@ std::string runCapture(const std::string& cmd) {
     }
     return out;
 }
-std::string captureCmd(const std::string& cmd) {
-    if (g_preThread.joinable()) g_preThread.join();
-    {
-        std::lock_guard<std::mutex> lk(g_preMx);
-        auto it = g_pre.find(cmd);
-        if (it != g_pre.end()) { std::string v = std::move(it->second); g_pre.erase(it); return v; }
-    }
-    return runCapture(cmd);
-}
 std::string monitorsCmd() { return "python3 '" + scriptPath("hyprconf.py") + "' --monitors 2>/dev/null"; }
 std::string idleCmd() { return "python3 '" + scriptPath("hyprconf.py") + "' --idle-get 2>/dev/null"; }
 std::string dumpCmd() {
@@ -1185,16 +1174,6 @@ std::string dumpCmd() {
         for (const auto& r : pg.rows)
             if (isHyprKey(r.key) && r.key != "hypr:animPreset") cmd += " " + r.key.substr(5);
     return cmd + " 2>/dev/null";
-}
-void preloadHypr() {
-    const std::vector<std::string> cmds = {monitorsCmd(), idleCmd(), dumpCmd()};
-    g_preThread = std::thread([cmds] {
-        for (const auto& c : cmds) {
-            std::string out = runCapture(c);
-            std::lock_guard<std::mutex> lk(g_preMx);
-            g_pre[c] = std::move(out);
-        }
-    });
 }
 std::vector<std::string> linesOf(const std::string& text) {
     std::vector<std::string> out;
@@ -1279,7 +1258,7 @@ void showMonitor() {
 }
 void loadMonitors() {
     g_mons.clear();
-    for (const std::string& l : linesOf(captureCmd(monitorsCmd()))) {
+    for (const std::string& l : linesOf(runCapture(monitorsCmd()))) {
         const auto p = splitOn(l, '|');
         if (p.size() < 10) continue;
         Mon m;
@@ -1317,7 +1296,7 @@ void loadScreens() {
     const std::string screenList = compositorName() == "Niri" ? "niri msg --json outputs 2>/dev/null | jq -r 'keys[]'"
                                  : compositorName() == "Sway" ? "swaymsg -r -t get_outputs 2>/dev/null | jq -r '.[] | select(.active) | .name' 2>/dev/null"
                                                               : "hyprctl monitors -j 2>/dev/null | jq -r '.[].name' 2>/dev/null";
-    for (const std::string& l : linesOf(captureCmd(screenList)))
+    for (const std::string& l : linesOf(runCapture(screenList)))
         if (!l.empty()) g_screens.push_back(l);
     if (Row* r = hyprRow("collageMonitor")) {
         r->opts = {{"", "Shared layout"}};
@@ -1409,7 +1388,7 @@ std::string idleLabel(long sec) {
     return std::to_string(sec) + " seconds";
 }
 void loadIdle() {
-    for (const std::string& l : linesOf(captureCmd(idleCmd()))) {
+    for (const std::string& l : linesOf(runCapture(idleCmd()))) {
         const size_t eq = l.find('=');
         if (eq == std::string::npos) continue;
         const std::string key = "idle:" + l.substr(0, eq), sec = l.substr(eq + 1);
@@ -1431,7 +1410,7 @@ void loadHypr() {
     g_hyprLoaded = true;
     loadMonitors();
     loadIdle();
-    for (const std::string& l : linesOf(captureCmd(dumpCmd()))) {
+    for (const std::string& l : linesOf(runCapture(dumpCmd()))) {
         const size_t eq = l.find('=');
         if (eq == std::string::npos) continue;
         const std::string key = "hypr:" + l.substr(0, eq), v = l.substr(eq + 1);
@@ -1475,7 +1454,7 @@ void loadNiri() {
     for (const auto& pg : g.pages)
         for (const auto& r : pg.rows)
             if (isNiriKey(r.key) && r.key != "niri:status") cmd += " " + r.key.substr(5);
-    for (const std::string& l : linesOf(captureCmd(niriCmd(cmd)))) {
+    for (const std::string& l : linesOf(runCapture(niriCmd(cmd)))) {
         const size_t eq = l.find('=');
         if (eq != std::string::npos) g.val["niri:" + l.substr(0, eq)] = l.substr(eq + 1);
     }
@@ -1515,7 +1494,7 @@ void loadMango() {
     for (const auto& pg : g.pages)
         for (const auto& r : pg.rows)
             if (isMangoKey(r.key) && r.key != "mango:status") cmd += " " + r.key.substr(6);
-    for (const std::string& l : linesOf(captureCmd(mangoCmd(cmd)))) {
+    for (const std::string& l : linesOf(runCapture(mangoCmd(cmd)))) {
         const size_t eq = l.find('=');
         if (eq != std::string::npos) g.val["mango:" + l.substr(0, eq)] = l.substr(eq + 1);
     }
@@ -1536,26 +1515,22 @@ bool mangoPoll() {
 bool g_sysLoaded = false;
 bool g_sysHasPower = false, g_sysHasTime = false, g_sysHasGreeter = false;
 std::string sysCmd(const std::string& script, const std::string& args) { return "python3 -I '" + scriptPath(script.c_str()) + "' " + args + " 2>/dev/null"; }
-std::string g_sysBundle;
-std::thread g_sysThread;
-bool g_sysStarted = false;
-void sysPreload() {
-    if (g_sysStarted) return;
-    g_sysStarted = true;
-    g_sysThread = std::thread([] { g_sysBundle = runCapture(sysCmd("system_session.py", "--bundle")); });
-}
+std::future<std::string> g_sysBundle;
 std::string sysPretty(const std::string& key, const std::string& v) {
     if (key == "sys:power") return v == "power-saver" ? "Power saver" : v == "balanced" ? "Balanced" : v == "performance" ? "Performance" : v;
     return v;
 }
 void loadSystem() {
     if (g_sysLoaded) return;
+    if (!g_sysBundle.valid()) {
+        g_sysBundle = std::async(std::launch::async, [] { return runCapture(sysCmd("system_session.py", "--bundle")); });
+        return;
+    }
+    if (g_sysBundle.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     g_sysLoaded = true;
-    sysPreload();
-    if (g_sysThread.joinable()) g_sysThread.join();
     std::map<std::string, std::vector<std::string>> sec;
     std::string cur;
-    for (const std::string& l : linesOf(g_sysBundle)) {
+    for (const std::string& l : linesOf(g_sysBundle.get())) {
         if (l.compare(0, 2, "@@") == 0) { cur = l.substr(2); sec[cur]; }
         else if (!cur.empty() && !l.empty()) sec[cur].push_back(l);
     }
@@ -2244,13 +2219,31 @@ cairo_surface_t* squareSurface(const std::string& path, int size) {
     }
     cairo_surface_mark_dirty(img);
     cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
-    cairo_t* cr = mkcr(out);
+    cairo_t* cr = cairo_create(out);
     cairo_set_source_surface(cr, img, (size - pw) / 2.0, (size - ph) / 2.0);
     cairo_paint(cr);
     cairo_destroy(cr);
     cairo_surface_destroy(img);
     g_object_unref(pb);
     return out;
+}
+
+using ProfileImage = std::shared_ptr<cairo_surface_t>;
+std::future<ProfileImage> g_avatarPending;
+std::string g_avatarRequest;
+void startProfileAvatar() {
+    if (g_avatarPending.valid() || g_profile.avatarPath.empty()) return;
+    g_avatarRequest = g_profile.avatarPath;
+    g_avatarPending = std::async(std::launch::async, [path = g_avatarRequest] {
+        return ProfileImage(squareSurface(path, 60), cairo_surface_destroy);
+    });
+}
+void applyProfileAvatar() {
+    if (!g_avatarPending.valid() || g_avatarPending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    const auto avatar = g_avatarPending.get();
+    if (g_avatarRequest != g_profile.avatarPath) { startProfileAvatar(); return; }
+    if (avatar) g_profile.avatar = cairo_surface_reference(avatar.get());
+    g.dirty = true;
 }
 
 void loadProfile() {
@@ -2261,14 +2254,15 @@ void loadProfile() {
     const passwd* pw = getpwuid(getuid());
     g_profName = g.val.count("displayName") ? g.val["displayName"] : "";
     p.name = identity::displayName(g_profName, pw ? pw->pw_name : "user");  // (the display name of Settings > Profile, or the user name)
-    if (p.avatar) { cairo_surface_destroy(p.avatar); p.avatar = nullptr; }
-    p.avatarPath.clear();
+    std::string path;
     const std::string mine = g.val.count("avatarPicture") ? g.val["avatarPicture"] : "";
     g_profPic = mine;
     for (const std::string& c : {mine, pic, homeDir() + "/.face", homeDir() + "/.face.icon"})
-        if (!c.empty() && access(c.c_str(), R_OK) == 0) { p.avatarPath = c; break; }
-    if (p.avatarPath.empty()) return;
-    p.avatar = squareSurface(p.avatarPath, 60);
+        if (!c.empty() && access(c.c_str(), R_OK) == 0) { path = c; break; }
+    if (p.avatarPath == path) return;
+    if (p.avatar) { cairo_surface_destroy(p.avatar); p.avatar = nullptr; }
+    p.avatarPath = std::move(path);
+    startProfileAvatar();
 }
 
 // The host name of the computer, as the kernel has it: it follows a change made here (after the password) or anywhere else.
@@ -2518,7 +2512,7 @@ int ruleCountOpen(const RuleItem& r) {
 }
 void loadOpenWindows() {
     g_openWindows.clear();
-    for (const std::string& l : linesOf(captureCmd("hyprctl clients -j 2>/dev/null | jq -r '.[]|select(.mapped)|[.class,.title]|@tsv' 2>/dev/null"))) {
+    for (const std::string& l : linesOf(runCapture("hyprctl clients -j 2>/dev/null | jq -r '.[]|select(.mapped)|[.class,.title]|@tsv' 2>/dev/null"))) {
         const size_t t = l.find('\t');
         if (t == std::string::npos || t == 0) continue;
         g_openWindows.push_back({l.substr(0, t), l.substr(t + 1)});
@@ -2735,7 +2729,7 @@ std::string humanBytes(double b) {
     return buf;
 }
 
-void refreshSysLive() {
+void refreshSysLive(SysInfo& info) {
     double total = 0, avail = 0;
     std::ifstream f("/proc/meminfo");
     std::string k, unit;
@@ -2744,18 +2738,19 @@ void refreshSysLive() {
         if (k == "MemTotal:") total = v * 1024;
         else if (k == "MemAvailable:") avail = v * 1024;
     }
-    if (total > 0) { g_sys.memText = humanBytes(total - avail) + " / " + humanBytes(total); g_sys.memFrac = (total - avail) / total; }
+    if (total > 0) { info.memText = humanBytes(total - avail) + " / " + humanBytes(total); info.memFrac = (total - avail) / total; }
     struct statvfs sv {};
     if (statvfs("/", &sv) == 0) {
         const double all = double(sv.f_blocks) * sv.f_frsize, used = all - double(sv.f_bfree) * sv.f_frsize;
-        g_sys.diskText = humanBytes(used) + " / " + humanBytes(all);
-        g_sys.diskFrac = all > 0 ? used / all : 0;
+        info.diskText = humanBytes(used) + " / " + humanBytes(all);
+        info.diskFrac = all > 0 ? used / all : 0;
     }
-    g_sys.stamp = Clock::now();
+    info.stamp = Clock::now();
 }
 
-void loadSysInfo() {
-    SysInfo& s = g_sys;
+std::future<SysInfo> g_aboutPending;
+SysInfo readSysInfo() {
+    SysInfo s;
     s.loaded = true;
     const std::string osr = readFile("/etc/os-release");
     auto field = [&](const std::string& key) {
@@ -2769,7 +2764,10 @@ void loadSysInfo() {
     if (const std::string v = field("PRETTY_NAME"); !v.empty()) s.distro = v;
     if (const std::string v = field("ID"); !v.empty()) s.distroId = v;
     s.host = runLine("cat /etc/hostname 2>/dev/null");
-    if (const passwd* pw = getpwuid(getuid())) s.user = pw->pw_name;
+    passwd record{}, *user = nullptr;
+    char userBuffer[4096];
+    if (getpwuid_r(getuid(), &record, userBuffer, sizeof userBuffer, &user) == 0 && user)
+        s.user = user->pw_name;
     utsname u {};
     if (uname(&u) == 0) s.kernel = u.release;
     std::string cpu = runLine("grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-");
@@ -2794,7 +2792,18 @@ void loadSysInfo() {
     if (compositorName() == "Niri") s.hyprland = runLine("niri --version 2>/dev/null | head -1");
     if (compositorName() == "Sway") s.hyprland = runLine("swaymsg -r -t get_version 2>/dev/null | jq -r '\"SwayFX/sway \" + .human_readable' 2>/dev/null | head -1");
     s.session = std::getenv("WAYLAND_DISPLAY") ? "Wayland" : "X11";
-    refreshSysLive();
+    refreshSysLive(s);
+    return s;
+}
+void loadSysInfo() {
+    if (g_sys.loaded) return;
+    if (!g_aboutPending.valid()) {
+        g_aboutPending = std::async(std::launch::async, readSysInfo);
+        return;
+    }
+    if (g_aboutPending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    g_sys = g_aboutPending.get();
+    g.dirty = true;
 }
 
 cairo_surface_t* distroMask(int size) {
@@ -6042,7 +6051,7 @@ int main() {
 
     loadColors();
     loadConfig();
-    loadProfile();
+    if (g_profile.name.empty()) loadProfile();
     refreshUptime();
     refreshHostname();
     g.secSel.assign(g.pages.size(), 0);
@@ -6050,14 +6059,9 @@ int main() {
     loadUpdates();
     loadPeripherals();
     loadWebapps();
-    loadScreens();
-    g_screensChanged = false;
-    preloadHypr();
-    if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Hyprland") loadHypr();
-    if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Niri") loadNiri();
-    if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Mango") loadMango();
-    if (g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General" || g.pages[g.page].name == "Interface")) loadSystem();
-    if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Appearance") { loadThemes(); loadPresets(); }
+    const std::string openingPage = g.pages[g.page].name;
+    if (openingPage == "System" || openingPage == "General" || openingPage == "Interface") loadSystem();
+    bool firstFrame = true;
 
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
@@ -6078,6 +6082,7 @@ int main() {
         int timeout = 1000;
         if (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1)) timeout = 16;
         else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy()) timeout = 200;
+        if (g_sysBundle.valid() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
 
         pollfd pfd = {wl_display_get_fd(g.display), POLLIN, 0};
@@ -6087,6 +6092,17 @@ int main() {
         wl_display_dispatch_pending(g.display);
         if (pfd.revents & (POLLERR | POLLHUP)) break;
 
+        if (firstFrame && g.configured) {
+            render();
+            wl_display_flush(g.display);
+            firstFrame = false;
+            if (g.pages[g.page].name == openingPage) {
+                if (openingPage == "Hyprland") loadHypr();
+                else if (openingPage == "Niri") loadNiri();
+                else if (openingPage == "Mango") loadMango();
+                else if (openingPage == "Appearance") { loadThemes(); loadPresets(); }
+            }
+        }
         const auto now = Clock::now();
         if (g_screensChanged) {
             g_screensChanged = false;
@@ -6094,7 +6110,9 @@ int main() {
             g.dirty = true;
         }
         if (g_rulesRebuild) { g_rulesRebuild = false; rebuildRuleRows(); }
-        if (g.configured && g.animT >= 1 && !g_sysStarted) sysPreload();
+        if (g_sysBundle.valid()) loadSystem();
+        if (g_aboutPending.valid()) loadSysInfo();
+        applyProfileAvatar();
         if (g_bubbleMoving) g.dirty = true;
         if (g.selDrag && std::chrono::duration<double>(now - g.dragTick).count() >= 0.04) {
             g.dragTick = now;
@@ -6148,7 +6166,7 @@ int main() {
         if (collagePickPoll()) g.dirty = true;
         if (refreshUptime()) g.dirty = true;
         if (refreshHostname()) g.dirty = true;
-        if (g.pages[g.page].about && g_sys.loaded && now - g_sys.stamp > std::chrono::seconds(3)) { refreshSysLive(); g.dirty = true; }
+        if (g.pages[g.page].about && g_sys.loaded && now - g_sys.stamp > std::chrono::seconds(3)) { refreshSysLive(g_sys); g.dirty = true; }
         if (mtimeOf(updatesPath()) != g.updStamp) { loadUpdates(); g.dirty = true; }
         if (g.pages[g.page].name == "Niri" && niriPoll()) g.dirty = true;
         if (g.pages[g.page].name == "Mango" && mangoPoll()) g.dirty = true;
