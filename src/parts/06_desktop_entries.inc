@@ -347,7 +347,7 @@ double sideModuleH(const Bar& bar, const std::string& m) {
     if (m == "docktopanel") return dtpSideHeight(app);
     if (m == "quickactions") { const size_t n = quickShown(app).size(); return n ? n * 44 - 4.0 : 0; }
     if (m == "network") return netVisible(app) ? netExtent(app, true) : 0;
-    if (m == "volume" || m == "notifications" || m == "settings" || m == "avatar" || m == "launcher" || m == "power" || m == "tools" || m == "bluetooth") return 40;
+    if (m == "volume" || m == "notifications" || m == "settings" || m == "avatar" || m == "launcher" || m == "power" || m == "tools" || m == "bluetooth" || m == "layout") return 40;
     if (m == "drives") return drivesVisible(app) ? 40 : 0;
     if (m == "privacy") return privacySideH(app);
     if (m == "clock") return widgetStyle(app, "clock") == "m3" ? kSideClockM3H : 54;
@@ -449,6 +449,7 @@ std::vector<SideItem> sideLayout(const Bar& bar, std::vector<std::pair<double, d
             else if (m == "bluetooth") v.push_back({HitBluetooth, {x, y, 40, 40}});
             else if (m == "drives") { if (drivesVisible(app)) v.push_back({HitDrives, {x, y, 40, 40}}); }
             else if (m == "privacy") { if (privacyVisible(app)) v.push_back({HitPrivacy, {x, y, 40, privacySideH(app)}}); }
+            else if (m == "layout") v.push_back({HitLayout, {x, y, 40, 40}});
             else if (m == "clock") v.push_back({HitClock, {x, y, 40, widgetStyle(app, "clock") == "m3" ? kSideClockM3H : 54}});
             else if (m == "notifications") v.push_back({HitNotif, {x, y, 40, 40}});
             else if (m == "settings") v.push_back({HitSettings, {x, y, 40, 40}});
@@ -1903,6 +1904,14 @@ void drawSide(Bar& bar) {
         if (it.id == HitBluetooth) { btSidePaint(cr, app, r, hot); continue; }
         if (it.id == HitDrives) { drivesSidePaint(cr, app, r, hot); continue; }
         if (it.id == HitPrivacy) { privacySidePaint(cr, app, r); continue; }
+        if (it.id == HitLayout) {
+            const std::string style = paintStyle(app, "layout");
+            Color ink = app.color("on_surface");
+            if (style != "m3") ink = styleFrame(cr, app, style, r.x, r.y, r.w, r.h, hot, true);
+            else ink = m3Circle(cr, app, r.x, r.y, r.w, hot, "primary_container", "on_primary_container", "on_surface");
+            drawIcon(cr, layoutSymbolIcon(barLayoutSymbol(bar)), r.x + (r.w - 22) / 2.0, r.y + (r.h - 22) / 2.0, 22, ink, hot);
+            continue;
+        }
         if (it.id == HitActiveWindow) { awinPaint(cr, app, layout, r.x, r.y, r.w, r.h, true, hot); continue; }
         if (it.id == HitMedia && !app.musicStatus.empty() && musicM3(app)) {
             musicDiscM3(cr, app, r.x, r.y, r.w, r.h, hot);
@@ -3196,6 +3205,12 @@ void draw(Bar& bar) {
     if (hasSlot(bar, "bluetooth")) btBarPaint(cr, app, bar);
     if (hasSlot(bar, "drives")) drivesBarPaint(cr, app, bar);
     if (hasSlot(bar, "privacy")) privacyBarPaint(cr, app, bar);
+    if (hasSlot(bar, "layout")) {
+        const double lx = slotX(bar, "layout"), ly = (bar.height - kQuickBox) / 2.0, lw = kQuickBox + softExtra(app, "layout");
+        const bool hot = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitLayout;
+        Color ink = styleFrame(cr, app, paintStyle(app, "layout"), lx, ly, lw, kQuickBox, hot);
+        drawIcon(cr, layoutSymbolIcon(barLayoutSymbol(bar)), lx + (lw - 18) / 2.0, ly + (kQuickBox - 18) / 2.0, 18, ink, hot);
+    }
     if (hasSlot(bar, "volume") && paintStyle(app, "volume") == "m3") {
         drawVolumeM3(cr, app, volumeX(bar), bar.height);
     } else if (hasSlot(bar, "volume")) {
