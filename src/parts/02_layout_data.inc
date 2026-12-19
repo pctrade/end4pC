@@ -269,6 +269,7 @@ double moduleWidth(const App& app, const Bar& bar, const std::string& m) {
     if (m == "bluetooth") return btBarW(app);
     if (m == "drives") return drivesVisible(app) ? kQuickBox + softExtra(app, "drives") : 0;
     if (m == "privacy") return privacyBarW(app);
+    if (m == "layout") return kQuickBox + softExtra(app, "layout");
     if (m == "docktopanel") return dtpWidth(app);
     if (m == "clock") return app.clockW;
     if (m == "notifications") return notifW(app);
@@ -494,6 +495,7 @@ Hit hitTest(const Bar& bar, double x, double y) {
     if (hasSlot(bar, "drives") && drivesVisible(app) && x >= slotX(bar, "drives") && x < slotX(bar, "drives") + kQuickBox + softExtra(app, "drives")) return HitDrives;
     if (hasSlot(bar, "bluetooth") && x >= slotX(bar, "bluetooth") && x < slotX(bar, "bluetooth") + btBarW(app)) return HitBluetooth;
     if (hasSlot(bar, "network") && x >= networkX(bar) && x < networkX(bar) + netExtent(app, false)) return HitNetwork;
+    if (hasSlot(bar, "layout") && x >= slotX(bar, "layout") && x < slotX(bar, "layout") + kQuickBox + softExtra(app, "layout")) return HitLayout;
     if (hasSlot(bar, "settings") && x >= settingsX(bar) && x < settingsX(bar) + roundBtnWide(app, "settings")) return HitSettings;
     if (hasSlot(bar, "launcher") && x >= launcherX(bar) && x < launcherX(bar) + launcherWidth(app)) return HitLauncher;
     if (hasSlot(bar, "power") && x >= powerX(bar) && x < powerX(bar) + roundBtnWide(app, "power")) return HitPower;
@@ -575,7 +577,7 @@ int startNetlink() {
 }
 
 bool readVolume(App& app) {
-    FILE* f = popen("wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null", "r");
+    FILE* f = popen("timeout 1s wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null", "r");
     if (!f) return false;
     char line[128] = {};
     const char* got = std::fgets(line, sizeof line, f);
