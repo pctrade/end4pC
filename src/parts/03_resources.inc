@@ -164,7 +164,7 @@ const App::Periph* lowPeripheral(const App& app) {
 // batteries of mice, keyboards, headsets ...: one changed, came or went).
 struct UPowerWatch {
     sd_bus* bus = nullptr;
-    bool battery = false, devices = false;
+    bool battery = false, devices = false, profile = false;
 };
 int onUPowerSignal(sd_bus_message* m, void* userdata, sd_bus_error*) {
     auto* w = static_cast<UPowerWatch*>(userdata);
@@ -173,6 +173,10 @@ int onUPowerSignal(sd_bus_message* m, void* userdata, sd_bus_error*) {
     if (member && (std::strcmp(member, "DeviceAdded") == 0 || std::strcmp(member, "DeviceRemoved") == 0)) { w->battery = w->devices = true; return 0; }
     const char* iface = nullptr;
     if (sd_bus_message_read_basic(m, 's', &iface) < 0) return 0;
+    if (iface && (std::strcmp(iface, "net.hadess.PowerProfiles") == 0 || std::strcmp(iface, "org.freedesktop.UPower.PowerProfiles") == 0)) {
+        w->profile = true;
+        return 0;
+    }
     bool relevant = false;
     if (sd_bus_message_enter_container(m, 'a', "{sv}") >= 0) {
         while (sd_bus_message_enter_container(m, 'e', "sv") > 0) {
@@ -200,6 +204,8 @@ bool startUPowerWatcher(UPowerWatch& w) {
         "type='signal',sender='org.freedesktop.UPower',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path_namespace='/org/freedesktop/UPower'",
         "type='signal',sender='org.freedesktop.UPower',interface='org.freedesktop.UPower',member='DeviceAdded'",
         "type='signal',sender='org.freedesktop.UPower',interface='org.freedesktop.UPower',member='DeviceRemoved'",
+        "type='signal',sender='net.hadess.PowerProfiles',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/net/hadess/PowerProfiles'",
+        "type='signal',sender='org.freedesktop.UPower.PowerProfiles',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/freedesktop/UPower/PowerProfiles'",
     };
     for (const char* match : matches)
         if (sd_bus_add_match(w.bus, nullptr, match, onUPowerSignal, &w) < 0) { sd_bus_unref(w.bus); w.bus = nullptr; return false; }

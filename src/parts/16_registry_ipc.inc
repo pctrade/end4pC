@@ -385,6 +385,16 @@ void handleClient(App& app, int listenFd) {
     else if (cmd == "forcequit") { openForceQuit(app); reply = app.fq.surface ? "open" : "closed"; }
     else if (cmd == "osd volume") { showOsd(app, OsdVolume); reply = "ok"; }
     else if (cmd == "osd brightness") { showOsd(app, OsdBrightness); reply = "ok"; }
+    else if (cmd.rfind("osd brightness ", 0) == 0) {
+        const std::string rest = cmd.substr(15);
+        const size_t sp = rest.find(' ');
+        const int pct = std::clamp(std::atoi(rest.c_str()), 0, 100);
+        const std::string lbl = sp != std::string::npos ? rest.substr(sp + 1) : "";
+        app.brightness = pct;
+        if (!app.brightOut.empty()) app.brightVal[app.brightOut] = pct;
+        showOsdLabel(app, OsdBrightness, lbl);
+        reply = "ok";
+    }
     else if (cmd == "notifs") {
         for (const auto& n : app.notifs)
             reply += "#" + std::to_string(n.id) + " app=[" + n.app + "] icon=[" + n.icon + "] entry=[" + n.desktopEntry + "] -> " + notifSolarIcon(n) + "\n";

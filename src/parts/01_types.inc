@@ -863,6 +863,7 @@ struct Osd {
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     int kind = OsdVolume;
+    std::string customLabel;
     double shown = 0, target = 0;
     std::chrono::steady_clock::time_point hideAt;
     cairo_surface_t* shadow = nullptr;

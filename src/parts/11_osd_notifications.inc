@@ -79,7 +79,7 @@ void drawOsd(App& app) {
         PangoLayout* layout = pango_cairo_create_layout(cr);
         PangoFontDescription* fd = pango_font_description_from_string("Sans Bold 9");
         pango_layout_set_font_description(layout, fd);
-        const std::string label = muted ? i18n::tr("Muted") : std::to_string(percent) + "%";
+        const std::string label = !o.customLabel.empty() ? o.customLabel : muted ? i18n::tr("Muted") : std::to_string(percent) + "%";
         pango_layout_set_text(layout, label.c_str(), -1);
         int tw = 0, th = 0;
         pango_layout_get_pixel_size(layout, &tw, &th);
@@ -168,15 +168,16 @@ void tickOsd(App& app, std::chrono::steady_clock::time_point now) {
 
 bool islandLiveOsd(App& app, int kind);
 void islandLiveDnd(App& app, bool on);
-void showOsd(App& app, int kind) {
+void showOsdLabel(App& app, int kind, const std::string& customLabel) {
     if (!hasVolumeOsdPosition(app, kind) && islandLiveOsd(app, kind)) return;
     Osd& o = app.osd;
     if (o.open() && osdPosition(app, o.kind) != osdPosition(app, kind)) closeOsd(app);
     o.kind = kind;
+    o.customLabel = customLabel;
     o.target = osdLevel(app, kind);
     // The fill has a minimum size above zero, so easing to zero keeps a full
     // circle visible until the last frame. Clear it as soon as volume hits zero.
-    if (kind == OsdVolume && o.target == 0) o.shown = 0;
+    if (o.target == 0) o.shown = 0;
     o.hideAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(app.cfg.osdTimeout);
     if (o.open()) {
         if (popIsOut(o.anim)) popReverse(o.anim, std::chrono::steady_clock::now());
@@ -196,6 +197,7 @@ void showOsd(App& app, int kind) {
     wl_region_destroy(none);
     wl_surface_commit(o.surface);
 }
+void showOsd(App& app, int kind) { showOsdLabel(app, kind, ""); }
 
 void startBrightnessJob(App& app, const char* verb, int percent, const std::string& out) {
     int p[2];

@@ -972,6 +972,16 @@ int main(int argc, char** argv) {
                 upower.devices = false;
                 if (app.periphSignalDue == std::chrono::steady_clock::time_point{}) app.periphSignalDue = std::chrono::steady_clock::now() + std::chrono::seconds(2);
             }
+            if (upower.profile) {
+                upower.profile = false;
+                const std::string p = readPerfProfile();
+                if (!p.empty() && p != app.perfProfile) {
+                    app.perfProfile = p;
+                    app.clockP.profile = p;
+                    drawAll(app);
+                    if (app.clockP.open()) drawClockPanel(app);
+                }
+            }
         }
         if (fds[23].revents & POLLIN) {
             if (powerEventsPending(powerFd) && updateBattery(app)) { videoPauseSync(app, false); drawAll(app); }
