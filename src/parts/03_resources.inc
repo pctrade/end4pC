@@ -165,6 +165,7 @@ const App::Periph* lowPeripheral(const App& app) {
 struct UPowerWatch {
     sd_bus* bus = nullptr;
     bool battery = false, devices = false, profile = false;
+    std::string profileValue;
 };
 int onUPowerSignal(sd_bus_message* m, void* userdata, sd_bus_error*) {
     auto* w = static_cast<UPowerWatch*>(userdata);
@@ -174,7 +175,32 @@ int onUPowerSignal(sd_bus_message* m, void* userdata, sd_bus_error*) {
     const char* iface = nullptr;
     if (sd_bus_message_read_basic(m, 's', &iface) < 0) return 0;
     if (iface && (std::strcmp(iface, "net.hadess.PowerProfiles") == 0 || std::strcmp(iface, "org.freedesktop.UPower.PowerProfiles") == 0)) {
-        w->profile = true;
+        if (sd_bus_message_enter_container(m, 'a', "{sv}") < 0) return 0;
+        bool changed = false;
+        while (sd_bus_message_enter_container(m, 'e', "sv") > 0) {
+            const char* name = nullptr;
+            sd_bus_message_read_basic(m, 's', &name);
+            if (name && std::strcmp(name, "ActiveProfile") == 0 && sd_bus_message_enter_container(m, 'v', "s") > 0) {
+                const char* value = nullptr;
+                if (sd_bus_message_read_basic(m, 's', &value) > 0 && value) {
+                    w->profileValue = value;
+                    w->profile = changed = true;
+                }
+                sd_bus_message_exit_container(m);
+            } else sd_bus_message_skip(m, "v");
+            sd_bus_message_exit_container(m);
+        }
+        sd_bus_message_exit_container(m);
+        if (!changed && sd_bus_message_enter_container(m, 'a', "s") > 0) {
+            const char* name = nullptr;
+            while (sd_bus_message_read_basic(m, 's', &name) > 0) {
+                if (name && std::strcmp(name, "ActiveProfile") == 0) {
+                    w->profileValue.clear();
+                    w->profile = true;
+                }
+            }
+            sd_bus_message_exit_container(m);
+        }
         return 0;
     }
     bool relevant = false;
@@ -204,12 +230,28 @@ bool startUPowerWatcher(UPowerWatch& w) {
         "type='signal',sender='org.freedesktop.UPower',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path_namespace='/org/freedesktop/UPower'",
         "type='signal',sender='org.freedesktop.UPower',interface='org.freedesktop.UPower',member='DeviceAdded'",
         "type='signal',sender='org.freedesktop.UPower',interface='org.freedesktop.UPower',member='DeviceRemoved'",
-        "type='signal',sender='net.hadess.PowerProfiles',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/net/hadess/PowerProfiles'",
-        "type='signal',sender='org.freedesktop.UPower.PowerProfiles',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/freedesktop/UPower/PowerProfiles'",
+        "type='signal',sender='net.hadess.PowerProfiles',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/net/hadess/PowerProfiles',arg0='net.hadess.PowerProfiles'",
+        "type='signal',sender='org.freedesktop.UPower.PowerProfiles',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/freedesktop/UPower/PowerProfiles',arg0='org.freedesktop.UPower.PowerProfiles'",
     };
     for (const char* match : matches)
         if (sd_bus_add_match(w.bus, nullptr, match, onUPowerSignal, &w) < 0) { sd_bus_unref(w.bus); w.bus = nullptr; return false; }
     return true;
+}
+
+std::string readInvalidatedPowerProfile(sd_bus* bus) {
+    // Only an invalidated property needs a round trip; keep it bounded.
+    sd_bus_set_method_call_timeout(bus, 250000);
+    for (const auto& [service, path] : {std::pair{"org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"},
+                                       std::pair{"net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"}}) {
+        char* raw = nullptr;
+        if (sd_bus_get_property_string(bus, service, path, service, "ActiveProfile", nullptr, &raw) >= 0 && raw) {
+            std::string value(raw);
+            free(raw);
+            return value;
+        }
+        free(raw);
+    }
+    return {};
 }
 
 std::string volLimit(const App& app) {

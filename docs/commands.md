@@ -69,6 +69,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `softwar3` | The software store: a new window |
 | `tasks` | Task Manager window |
 | `osd volume \| osd brightness` | Show the on-screen display |
+| `osd brightness <0..100> [label]` | Show an externally supplied brightness value and optional label without changing hardware brightness |
 
 ### Desktop widgets
 

@@ -388,12 +388,18 @@ void handleClient(App& app, int listenFd) {
     else if (cmd.rfind("osd brightness ", 0) == 0) {
         const std::string rest = cmd.substr(15);
         const size_t sp = rest.find(' ');
-        const int pct = std::clamp(std::atoi(rest.c_str()), 0, 100);
+        const std::string number = rest.substr(0, sp);
+        int pct = 0;
+        const auto parsed = std::from_chars(number.data(), number.data() + number.size(), pct);
         const std::string lbl = sp != std::string::npos ? rest.substr(sp + 1) : "";
-        app.brightness = pct;
-        if (!app.brightOut.empty()) app.brightVal[app.brightOut] = pct;
-        showOsdLabel(app, OsdBrightness, lbl);
-        reply = "ok";
+        if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size() || pct < 0 || pct > 100 ||
+            lbl.size() > 256 || !g_utf8_validate(lbl.data(), lbl.size(), nullptr) ||
+            std::any_of(lbl.begin(), lbl.end(), [](unsigned char c) { return c < 32 || c == 127; })) {
+            reply = "usage: osd brightness <0..100> [label]";
+        } else {
+            showOsdLabel(app, OsdBrightness, lbl, pct);
+            reply = "ok";
+        }
     }
     else if (cmd == "notifs") {
         for (const auto& n : app.notifs)

@@ -246,6 +246,7 @@ void printUsage() {
         "  vid3os [video]                   the video player (a new window, playing the video if given)\n"
         "  softwar3                         the software store: Flatpak, pacman and the AUR (a new window)\n"
         "  osd volume | osd brightness      show the on-screen display\n"
+        "  osd brightness <0..100> [label]  show a custom brightness display without changing the screen\n"
         "\n"
         "Desktop widgets:\n"
         "  weather|player|calendar|resources|image|clock|todo|usercard|text|visualizer [toggle|show|hide]\n"
@@ -974,12 +975,13 @@ int main(int argc, char** argv) {
             }
             if (upower.profile) {
                 upower.profile = false;
-                const std::string p = readPerfProfile();
-                if (!p.empty() && p != app.perfProfile) {
+                const std::string p = upower.profileValue.empty() ? readInvalidatedPowerProfile(upower.bus) : upower.profileValue;
+                if (!p.empty()) {
+                    const bool barChanged = p != app.perfProfile, panelChanged = p != app.clockP.profile;
                     app.perfProfile = p;
                     app.clockP.profile = p;
-                    drawAll(app);
-                    if (app.clockP.open()) drawClockPanel(app);
+                    if (barChanged) drawAll(app);
+                    if (panelChanged && app.clockP.open()) drawClockPanel(app);
                 }
             }
         }

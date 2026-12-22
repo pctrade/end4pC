@@ -75,14 +75,21 @@ void drawOsd(App& app) {
     const double ox = kOsdShadowRoom, oy = kOsdShadowRoom;
 
     {
-        const int percent = o.kind == OsdBrightness ? std::clamp(app.brightness, 0, 100) : std::max(0, app.volume);
+        const int percent = o.kind == OsdBrightness ? static_cast<int>(std::lround(o.target * 100)) : std::max(0, app.volume);
         PangoLayout* layout = pango_cairo_create_layout(cr);
         PangoFontDescription* fd = pango_font_description_from_string("Sans Bold 9");
         pango_layout_set_font_description(layout, fd);
         const std::string label = !o.customLabel.empty() ? o.customLabel : muted ? i18n::tr("Muted") : std::to_string(percent) + "%";
-        pango_layout_set_text(layout, label.c_str(), -1);
+        pango_layout_set_text(layout, label.c_str(), static_cast<int>(label.size()));
         int tw = 0, th = 0;
         pango_layout_get_pixel_size(layout, &tw, &th);
+        const int maxLabelWidth = horiz ? kOsdBarH - 82 : kOsdBarW - 12;
+        if (tw > maxLabelWidth) {
+            pango_layout_set_width(layout, maxLabelWidth * PANGO_SCALE);
+            pango_layout_set_single_paragraph_mode(layout, true);
+            pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+            pango_layout_get_pixel_size(layout, &tw, &th);
+        }
         const bool onTrack = trackH >= 16 + 10 + th + 8;
         setSource(cr, app.color(muted ? "error" : onTrack ? "on_secondary_container" : onFillName));
         if (horiz) cairo_move_to(cr, ox + h - 16 - 10 - tw, oy + (w - th) / 2.0);
@@ -166,17 +173,18 @@ void tickOsd(App& app, std::chrono::steady_clock::time_point now) {
     if (moving) drawOsd(app);
 }
 
-bool islandLiveOsd(App& app, int kind);
+bool islandLiveOsd(App& app, int kind, int brightnessPercent, const std::string& customLabel);
 void islandLiveDnd(App& app, bool on);
-void showOsdLabel(App& app, int kind, const std::string& customLabel) {
-    if (!hasVolumeOsdPosition(app, kind) && islandLiveOsd(app, kind)) return;
+void showOsdLabel(App& app, int kind, const std::string& customLabel, int brightnessPercent = -1) {
+    if (kind == OsdBrightness && brightnessPercent < 0) brightnessPercent = std::clamp(app.brightness, 0, 100);
+    if (!hasVolumeOsdPosition(app, kind) && islandLiveOsd(app, kind, brightnessPercent, customLabel)) return;
     Osd& o = app.osd;
     if (o.open() && osdPosition(app, o.kind) != osdPosition(app, kind)) closeOsd(app);
     o.kind = kind;
     o.customLabel = customLabel;
-    o.target = osdLevel(app, kind);
+    o.target = kind == OsdBrightness ? brightnessPercent / 100.0 : osdLevel(app, kind);
     // The fill has a minimum size above zero, so easing to zero keeps a full
-    // circle visible until the last frame. Clear it as soon as volume hits zero.
+    // circle visible until the last frame. Clear it as soon as the level hits zero.
     if (o.target == 0) o.shown = 0;
     o.hideAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(app.cfg.osdTimeout);
     if (o.open()) {

@@ -79,7 +79,7 @@ void icNotifBuild(const Notif& n) {
     g_icNotifItems.push_back({kIcNCard, {0, 0, kIcW, g_icNotifH}});
 }
 
-struct IcLive { bool active = false, dot = false; std::string key, icon, label, value, iconRole = "on_surface", valueRole = "on_surface"; bool track = false; };
+struct IcLive { bool active = false, dot = false; std::string key, icon, label, value, iconRole = "on_surface", valueRole = "on_surface"; bool track = false; int brightnessPercent = 0; };
 IcLive g_icLive;
 std::chrono::steady_clock::time_point g_icLiveUntil{};
 double g_icLiveW = 200;
@@ -449,14 +449,24 @@ void islandLivePaint(App& app, cairo_t* cr) {
         if (g_icLive.key == "brightness") {
             const double cx = kIcLivePadL + kIcLiveIcon / 2;
             cairo_translate(cr, cx, cy);
-            cairo_rotate(cr, std::clamp(app.brightness, 0, 100) * 2 * M_PI / 100);
+            cairo_rotate(cr, g_icLive.brightnessPercent * 2 * M_PI / 100);
             cairo_translate(cr, -cx, -cy);
         }
         drawIcon(cr, g_icLive.icon.c_str(), kIcLivePadL, cy - kIcLiveIcon / 2, kIcLiveIcon, app.color(g_icLive.iconRole.c_str()), true);
         cairo_restore(cr);
     }
     if (!g_icLive.label.empty()) clkText(cr, L, g_icLive.label, 13, false, kIcLivePadL + kIcLiveIcon + kIcLiveGap, cy, app.color("on_surface"));
-    if (!g_icLive.value.empty()) clkText(cr, L, g_icLive.value, 14, true, 0, cy, app.color(g_icLive.valueRole.c_str()), 1, W - kIcLivePadR, 2);
+    if (!g_icLive.value.empty()) {
+        if (g_icLive.key == "brightness") {
+            const double left = kIcLivePadL + kIcLiveIcon + 24;
+            const double room = std::max(1.0, W - kIcLivePadR - left);
+            pango_layout_set_width(L, static_cast<int>(room * PANGO_SCALE));
+            pango_layout_set_alignment(L, PANGO_ALIGN_RIGHT);
+            pango_layout_set_single_paragraph_mode(L, true);
+            pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_END);
+            clkText(cr, L, g_icLive.value, 14, true, left, cy, app.color(g_icLive.valueRole.c_str()));
+        } else clkText(cr, L, g_icLive.value, 14, true, 0, cy, app.color(g_icLive.valueRole.c_str()), 1, W - kIcLivePadR, 2);
+    }
     g_object_unref(L);
 }
 
@@ -1092,12 +1102,12 @@ void islandToggleView(App& app) {
     if (app.ic.open()) drawIslandCard(app);
 }
 
-void islandLive(App& app, const std::string& key, const std::string& icon, const std::string& label, const std::string& value,
-                const char* iconRole, const char* valueRole, double seconds, bool dot = false) {
-    if (!islandActive(app) || g_icPowerMode || islandNotifShown(app)) return;
+bool islandLive(App& app, const std::string& key, const std::string& icon, const std::string& label, const std::string& value,
+                const char* iconRole, const char* valueRole, double seconds, bool dot = false, int brightnessPercent = 0) {
+    if (!islandActive(app) || g_icPowerMode || islandNotifShown(app)) return false;
     Bar* bar = mainBar(app);
-    if (!bar || !hasSlot(*bar, "island")) return;
-    g_icLive = IcLive{true, dot, key, icon, label, value, iconRole, valueRole};
+    if (!bar || !hasSlot(*bar, "island")) return false;
+    g_icLive = IcLive{true, dot, key, icon, label, value, iconRole, valueRole, false, brightnessPercent};
     g_icLiveUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<long>(seconds * 1000));
     cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
     cairo_t* cr = mkcr(surf);
@@ -1112,17 +1122,19 @@ void islandLive(App& app, const std::string& key, const std::string& icon, const
     if (!C.open()) {
         openIslandCard(app, bar);
         if (!C.open()) g_icLive.active = false;
-        return;
+        return C.open();
     }
     if (popIsOut(C.anim)) popReverse(C.anim, std::chrono::steady_clock::now());
     C.hover = C.pressed = -1;
     drawIslandCard(app);
+    return true;
 }
 
-bool islandLiveOsd(App& app, int kind) {
+bool islandLiveOsd(App& app, int kind, int brightnessPercent, const std::string& customLabel) {
     if (!islandActive(app)) return false;
     if (kind == OsdBrightness) {
-        islandLive(app, "brightness", "sun", "", std::to_string(std::clamp(app.brightness, 0, 100)), "on_surface", "on_surface", app.cfg.osdTimeout / 1000.0);
+        return islandLive(app, "brightness", "sun", "", customLabel.empty() ? std::to_string(brightnessPercent) : customLabel,
+                          "on_surface", "on_surface", app.cfg.osdTimeout / 1000.0, false, brightnessPercent);
     } else {
         const int v = app.muted ? 0 : std::max(0, app.volume);
         islandLive(app, "volume", v == 0 ? "volume-cross" : v < 40 ? "volume-small" : "volume-loud", "", std::to_string(v), "on_surface", "on_surface", app.cfg.osdTimeout / 1000.0);
