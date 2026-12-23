@@ -91,6 +91,11 @@ int main() {
         Json deep;
         CHECK(!parseJson(std::string(100, '['), deep));  // (too deep: refused, not a crash)
     }
+    // the helper's own AUR search (the fallback)
+    {
+        const auto v = parseAurHelperSearch("core/pacman 7.0-1 (base) [installed]\n    A package manager\naur/yay 12.5.0-1 (+2000 100.00%)\n    Yet another yogurt\naur/bad\n");
+        CHECK(v.size() == 1 && v[0].id == "yay" && v[0].src == Source::Aur && v[0].packageBase == "yay" && v[0].version == "12.5.0-1" && v[0].summary == "Yet another yogurt");
+    }
     // searching
     {
         Pkg a; a.id = a.name = "vlc"; a.summary = "media player";

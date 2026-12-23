@@ -291,10 +291,18 @@ void startSearch() {
     } else g.searchingPacman = false;
     if (g.useAur && !g.aurHelper.empty()) {
         g.searchingAur = true;
-        std::thread([q, serial] {
+        std::thread([q, serial, helper = g.aurHelper] {
             bool ok = false;
             const std::string out = runCapture({"curl", "-fsS", "--max-time", "10", "--proto", "=https", "https://aur.archlinux.org/rpc/v5/search/" + urlEncode(q) + "?by=name-desc"}, 15000, ok);
             std::vector<Pkg> found = ok ? sw::parseAurJson(out) : std::vector<Pkg>();
+            if (found.empty()) {
+                // The web answer failed or was empty (no curl, no route, a proxy): ask the helper, which has its own way to reach the AUR.
+                std::vector<std::string> argv = {"env", "LC_ALL=C", helper, "-Ssa", "--color", "never", "--"};
+                std::istringstream in(q);
+                int words = 0;
+                for (std::string w; in >> w && words < 6; words++) argv.push_back(regexEscape(w));
+                found = sw::parseAurHelperSearch(runCapture(argv, 30000, ok));
+            }
             std::sort(found.begin(), found.end(), [](const Pkg& a, const Pkg& b) { return a.popularity > b.popularity; });
             if (found.size() > 40) found.resize(40);
             post([found = std::move(found), serial]() mutable {

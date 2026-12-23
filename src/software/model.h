@@ -124,6 +124,18 @@ inline std::vector<Pkg> parsePacmanSearch(const std::string& out) {
     return v;
 }
 
+// `yay -Ssa word` / `paru -Ssa word`:   aur/name 1.2-3 (+120 4.50) [Out-of-date: ...]   then the description. The fallback when the AUR web answer is not usable.
+inline std::vector<Pkg> parseAurHelperSearch(const std::string& out) {
+    std::vector<Pkg> v;
+    for (Pkg& p : parsePacmanSearch(out)) {
+        if (p.origin != "aur") continue;
+        p.src = Source::Aur;
+        p.packageBase = p.id;
+        v.push_back(std::move(p));
+    }
+    return v;
+}
+
 // `pacman -Qi` / `-Si` blocks ("Name            : x", "Version         : 1", "Description     : ..." ... a blank line between packages).
 inline std::vector<Pkg> parsePacmanInfo(const std::string& out, bool installed) {
     std::vector<Pkg> v;
