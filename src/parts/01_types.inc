@@ -1922,6 +1922,8 @@ struct App {
     bool volumeKnown = false;
     bool micMuted = false;
     std::string perfProfile;
+    power_profile::Memory perfMemory;  // last profile per power source (plugged in / on battery)
+    bool powerProfileTracked = false;  // startup state read: source changes can switch the remembered profile
     std::string netKind = "none";
     double netDown = 0, netUp = 0;
     unsigned long long netPrevRx = 0, netPrevTx = 0;

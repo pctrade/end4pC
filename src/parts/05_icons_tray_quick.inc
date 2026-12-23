@@ -1003,7 +1003,76 @@ void pickAccent() {
 std::string readPerfProfile() {
     const std::string out = cmdFirstLine("busctl --system get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null");
     const size_t a = out.find('"'), b = out.rfind('"');
-    return a != std::string::npos && b > a ? out.substr(a + 1, b - a - 1) : "";
+    const std::string profile = a != std::string::npos && b > a ? out.substr(a + 1, b - a - 1) : "";
+    return power_profile::valid(profile) ? profile : "";
+}
+
+std::string perfProfileStatePath() { return stateDir() + "/power-profiles.txt"; }
+
+void loadPerfProfileMemory(App& app) {
+    std::ifstream f(perfProfileStatePath());
+    if (!f) { app.perfMemory = {}; return; }
+    std::stringstream ss;
+    ss << f.rdbuf();
+    app.perfMemory = power_profile::parse(ss.str());
+}
+
+void savePerfProfileMemory(const App& app) {
+    std::error_code ec;
+    std::filesystem::create_directories(stateDir(), ec);
+    const std::string path = perfProfileStatePath(), tmp = path + ".tmp";
+    {
+        std::ofstream f(tmp);
+        if (!f) return;
+        f << power_profile::serialize(app.perfMemory);
+    }
+    std::filesystem::rename(tmp, path, ec);
+}
+
+void rememberPerfProfile(App& app, const std::string& profile) {
+    if (!app.batPresent || !power_profile::valid(profile)) return;
+    if (power_profile::set(app.perfMemory, app.batPlugged, profile)) savePerfProfileMemory(app);
+}
+
+bool setPerfProfile(App& app, const std::string& profile) {
+    if (!power_profile::valid(profile)) return false;
+    const std::string cmd = std::string("busctl --system set-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile s ") + profile + " 2>/dev/null";
+    const bool ok = std::system(cmd.c_str()) == 0;
+    const std::string now = readPerfProfile();
+    const std::string applied = now.empty() ? (ok ? profile : std::string{}) : now;
+    if (!applied.empty()) {
+        app.perfProfile = applied;
+        app.clockP.profile = applied;
+    }
+    return ok;
+}
+
+// The charger was plugged in or out: remember the profile of the old source and apply the one saved for the new source.
+void powerProfileSourceChanged(App& app, bool plugged) {
+    const std::string active = readPerfProfile();
+    const std::string current = active.empty() ? app.perfProfile : active;
+    if (!active.empty()) {
+        app.perfProfile = active;
+        app.clockP.profile = active;
+    }
+    const power_profile::Memory before = app.perfMemory;
+    const std::string target = power_profile::onSourceChange(app.perfMemory, plugged, current);
+    if (app.perfMemory != before) savePerfProfileMemory(app);
+    if (!target.empty() && target != current) setPerfProfile(app, target);
+}
+
+// Read what the system has at startup and keep the remembered profile of the current source (or remember what is active if none was saved).
+void initPerfProfileTracking(App& app) {
+    loadPerfProfileMemory(app);
+    const std::string active = readPerfProfile();
+    app.perfProfile = active;
+    app.clockP.profile = active;
+    app.powerProfileTracked = true;
+    if (!app.batPresent) return;
+    const power_profile::Memory before = app.perfMemory;
+    const std::string target = power_profile::startupTarget(app.perfMemory, app.batPlugged, active);
+    if (app.perfMemory != before) savePerfProfileMemory(app);
+    if (!target.empty() && target != active) setPerfProfile(app, target);
 }
 bool readMicMuted() { return cmdFirstLine("wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null").find("MUTED") != std::string::npos; }
 
@@ -1034,8 +1103,7 @@ void quickAction(App& app, int index, const std::string& connector = {}) {
         const std::string cur = readPerfProfile();
         if (cur.empty()) return;
         const char* next = cur == "power-saver" ? "balanced" : cur == "balanced" ? "performance" : "power-saver";
-        const std::string cmd = std::string("busctl --system set-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile s ") + next + " 2>/dev/null";
-        std::system(cmd.c_str());
-        app.perfProfile = readPerfProfile();
+        setPerfProfile(app, next);
+        rememberPerfProfile(app, app.perfProfile);
     }
 }
