@@ -877,6 +877,9 @@ void startRecording(App& app, const std::string& geometry = "", const std::strin
         if (audioDev == "-") args.push_back("-a");
         else if (!audioDev.empty()) args.push_back("--audio=" + audioDev);
         if (app.cfg.recordFps > 0) { args.push_back("-r"); args.push_back(std::to_string(app.cfg.recordFps)); }
+        // wf-recorder converts the RGB screen to limited-range YUV (16-235) but tags the
+        // stream as full range, so players show lifted blacks and washed-out colours.
+        args.push_back("-p"); args.push_back("color_range=tv");
         if (!geometry.empty()) { args.push_back("-g"); args.push_back(geometry); }
         else if (!output.empty()) { args.push_back("-o"); args.push_back(output); }
         args.push_back("-f");
