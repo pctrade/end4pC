@@ -93,6 +93,7 @@ bool updateResources(App& app) {
 }
 
 void islandLiveBattery(App& app, int pct, int what);
+void powerProfileSourceChanged(App& app, bool plugged);
 
 bool updateBattery(App& app) {
     bool present = false, charging = false, plugged = false;
@@ -122,11 +123,13 @@ bool updateBattery(App& app) {
         }
     }
     const bool changed = present != app.batPresent || pct != app.batPct || charging != app.batCharging || plugged != app.batPlugged;
+    const bool hadPresent = app.batPresent, wasPlugged = app.batPlugged;
     if (present && app.batPresent && islandActive(app)) {
         if (charging && !app.batCharging) islandLiveBattery(app, pct, 1);
         else if (charging && pct >= 100 && app.batPct < 100) islandLiveBattery(app, pct, 4);
     }
     app.batPresent = present; app.batPct = pct; app.batCharging = charging; app.batPlugged = plugged;
+    if (app.powerProfileTracked && hadPresent && present && wasPlugged != plugged) powerProfileSourceChanged(app, plugged);
     return changed;
 }
 

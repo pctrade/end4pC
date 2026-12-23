@@ -6,6 +6,7 @@
 #include <iomanip>
 #include "identity.h"
 #include "power_supply.h"
+#include "power_profile.h"
 #include "audio_watch.h"
 #include "gpuinfo.h"
 #include "hotcorners.h"
@@ -377,6 +378,7 @@ int main(int argc, char** argv) {
     updateClock(app);
     barModulesSync(app);
     updateBattery(app);
+    initPerfProfileTracking(app);
     ccRunScript("night-apply");
     readPeripherals(app);
     loadColors(app);
@@ -467,7 +469,6 @@ int main(int argc, char** argv) {
     // Keep that startup traffic quiet. Explicit volume shortcuts can still show the OSD immediately.
     const auto volumeOsdReadyAt = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     if (quickIsShown(app, kQaMic)) app.micMuted = readMicMuted();
-    if (quickIsShown(app, kQaPerf)) app.perfProfile = readPerfProfile();
     int netFd = startNetlink();
     UPowerWatch upower;
     startUPowerWatcher(upower);
@@ -980,6 +981,7 @@ int main(int argc, char** argv) {
                     const bool barChanged = p != app.perfProfile, panelChanged = p != app.clockP.profile;
                     app.perfProfile = p;
                     app.clockP.profile = p;
+                    rememberPerfProfile(app, p);
                     if (barChanged) drawAll(app);
                     if (panelChanged && app.clockP.open()) drawClockPanel(app);
                 }
