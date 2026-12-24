@@ -62,7 +62,7 @@ constexpr int kDefaultW = 1180, kDefaultH = 740, kMinW = 700, kMinH = 460;
 constexpr double kPad = 16, kRadius = 28, kSideW = 264, kStatusH = 34, kTabH = 40;
 
 enum Id { None, BtnSidebar, BtnNew, BtnOpen, BtnSave, BtnFind, BtnClose, BtnMinimize, BtnMaximize, TabItem, TabClose, SideDoc, SideDocClose, SideFile, SideUp, TextArea, Gutter, Scrollbar, FindField, ReplaceField, FindClear,
-          FindPrev, FindNext, FindCase, ReplaceOne, ReplaceAllBtn, FindClose, DlgSave, DlgDiscard, DlgCancel, Scrim };
+          FindPrev, FindNext, FindCase, ReplaceOne, ReplaceAllBtn, FindClose, DlgSave, DlgDiscard, DlgCancel, Scrim, MenuRow };
 struct Hit { Rect r; int id, arg; };
 enum class Dlg { None, CloseTab, Quit };
 enum class After { Nothing, CloseDoc, Quit };
@@ -127,6 +127,8 @@ struct App {
     bool inside = false;
     int hoverId = None, hoverArg = 0;
     std::vector<Hit> hits;
+    bool menuOpen = false;  // the right-click menu of the text
+    double menuX = 0, menuY = 0;
 
     // The documents.
     std::vector<std::shared_ptr<t3::Doc>> docs;

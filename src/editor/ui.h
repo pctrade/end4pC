@@ -498,6 +498,61 @@ void drawToast(cairo_t* cr, int W, int H) {
     text(cr, g.toast, x + 24, y + 14, 15, false, color("inverse_on_surface"), 1, w - 48);
 }
 
+// ---- the right-click menu of the text --------------------------------------------------------------------------------------------------
+enum MenuAction { MenuUndo, MenuRedo, MenuCut, MenuCopy, MenuPaste, MenuDelete, MenuSelectAll, MenuRows };
+bool menuRowEnabled(int row) {
+    const t3::Doc& d = doc();
+    switch (row) {
+        case MenuUndo: return !d.readOnly && !d.undoStack.empty();
+        case MenuRedo: return !d.readOnly && !d.redoStack.empty();
+        case MenuCut: case MenuDelete: return !d.readOnly && d.hasSelection();
+        case MenuCopy: return d.hasSelection();
+        case MenuPaste: return !d.readOnly;
+        default: return true;
+    }
+}
+void drawTextMenu(cairo_t* cr, int W, int H) {
+    if (!g.menuOpen) return;
+    hot({0, 0, static_cast<double>(W), static_cast<double>(H)}, Scrim, 3);  // (a click outside only closes the menu)
+    struct Row { int id; const char* label; const char* keys; bool gapAfter; };
+    static const Row rows[MenuRows] = {
+        {MenuUndo, "Undo", "Ctrl+Z", false}, {MenuRedo, "Redo", "Ctrl+Shift+Z", true},
+        {MenuCut, "Cut", "Ctrl+X", false}, {MenuCopy, "Copy", "Ctrl+C", false}, {MenuPaste, "Paste", "Ctrl+V", false}, {MenuDelete, "Delete", "Del", true},
+        {MenuSelectAll, "Select all", "Ctrl+A", false}};
+    constexpr double rowH = 36, gap = 9, pad = 8, side = 16, between = 32;
+    double labelW = 0, keysW = 0, h = 2 * pad;
+    for (const Row& r : rows) {
+        labelW = std::max(labelW, textWidth(i18n::tr(r.label), 15, false));
+        keysW = std::max(keysW, textWidth(r.keys, 13, false));
+        h += rowH + (r.gapAfter ? gap : 0);
+    }
+    const double w = 2 * side + labelW + between + keysW + 12;
+    const double x = std::max(8.0, std::min(g.menuX, W - w - 8.0)), y = std::max(8.0, std::min(g.menuY, H - h - 8.0));
+    src(cr, color("shadow"), 0.25);
+    rrect(cr, x, y + 3, w, h, 16);
+    cairo_fill(cr);
+    src(cr, color("surface_container"));
+    rrect(cr, x, y, w, h, 16);
+    cairo_fill(cr);
+    hot({x, y, w, h}, Scrim, 4);  // (the panel itself)
+    double ry = y + pad;
+    for (const Row& r : rows) {
+        const Rect row{x + 6, ry, w - 12, rowH};
+        const bool on = menuRowEnabled(r.id), hov = hot(row, MenuRow, r.id) && on;
+        if (hov) { src(cr, color("on_surface"), 0.08); rrect(cr, row.x, row.y, row.w, row.h, 10); cairo_fill(cr); }
+        const double alpha = on ? 1.0 : 0.38;
+        text(cr, i18n::tr(r.label), x + side, ry + (rowH - 20) / 2, 15, false, color("on_surface"), alpha, labelW);
+        text(cr, r.keys, x + w - side - keysW, ry + (rowH - 18) / 2, 13, false, color("on_surface_variant"), alpha, keysW, 2);
+        ry += rowH;
+        if (r.gapAfter) {
+            src(cr, color("outline_variant"), 0.6);
+            cairo_rectangle(cr, x + side, ry + gap / 2 - 0.5, w - 2 * side, 1);
+            cairo_fill(cr);
+            ry += gap;
+        }
+    }
+}
+
 void drawWindow(cairo_t* cr, int W, int H) {
     g.hits.clear();
     winctl::windowPath(cr, W, H);
@@ -528,4 +583,5 @@ void drawWindow(cairo_t* cr, int W, int H) {
     drawEditor(cr, {left, top, W - kPad - left, bottom - top});
     drawToast(cr, W, H);
     drawDialog(cr, W, H);
+    drawTextMenu(cr, W, H);
 }

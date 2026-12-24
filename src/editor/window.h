@@ -500,6 +500,29 @@ void moveBy(t3::Pos to, bool extend) {
     ensureCursorVisible();
 }
 
+// The text actions, shared by the shortcuts and the right-click menu.
+void editCopy() { const t3::Doc& d = doc(); if (d.hasSelection()) copyToClipboard(d.selectedText()); }
+void editCut() {
+    t3::Doc& d = doc();
+    if (!d.hasSelection() || d.readOnly) return;
+    copyToClipboard(d.selectedText());
+    d.deleteSelection();
+    ensureCursorVisible();
+}
+void editPaste() {
+    t3::Doc& d = doc();
+    std::string p = pasteFromClipboard();
+    p.erase(std::remove(p.begin(), p.end(), '\r'), p.end());
+    if (p.empty() || d.readOnly) return;
+    t3::validUtf8(p, &p);
+    d.insertText(p);
+    ensureCursorVisible();
+}
+void editDelete() { t3::Doc& d = doc(); if (d.hasSelection() && !d.readOnly) { d.deleteSelection(); ensureCursorVisible(); } }
+void editUndo() { doc().undo(); ensureCursorVisible(); }
+void editRedo() { doc().redo(); ensureCursorVisible(); }
+void editSelectAll() { doc().selectAll(); }
+
 bool handleKey(uint32_t key) {
     if (!g.xkbState) return false;
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, key + 8);
@@ -509,6 +532,7 @@ bool handleKey(uint32_t key) {
         else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) dialogAnswer(DlgSave);
         return false;
     }
+    if (g.menuOpen) { g.menuOpen = false; g.dirty = true; if (sym == XKB_KEY_Escape) return false; }
     t3::Doc& d = doc();
     if (ctrl) {  // the shortcuts, in the text and in the find bar
         switch (sym) {
@@ -540,14 +564,9 @@ bool handleKey(uint32_t key) {
                 return false;
             case XKB_KEY_y: case XKB_KEY_Y: d.redo(); ensureCursorVisible(); return false;
             case XKB_KEY_a: case XKB_KEY_A: d.selectAll(); g.dirty = true; return false;
-            case XKB_KEY_c: case XKB_KEY_C: copyToClipboard(d.selectedText()); return false;
-            case XKB_KEY_x: case XKB_KEY_X: if (d.hasSelection() && !d.readOnly) { copyToClipboard(d.selectedText()); d.deleteSelection(); ensureCursorVisible(); } return false;
-            case XKB_KEY_v: case XKB_KEY_V: {
-                std::string p = pasteFromClipboard();
-                p.erase(std::remove(p.begin(), p.end(), '\r'), p.end());
-                if (!p.empty() && !d.readOnly) { t3::validUtf8(p, &p); d.insertText(p); ensureCursorVisible(); }
-                return false;
-            }
+            case XKB_KEY_c: case XKB_KEY_C: editCopy(); return false;
+            case XKB_KEY_x: case XKB_KEY_X: editCut(); return false;
+            case XKB_KEY_v: case XKB_KEY_V: editPaste(); return false;
             case XKB_KEY_slash: case XKB_KEY_KP_Divide: d.toggleComment(); ensureCursorVisible(); return false;
             case XKB_KEY_d: case XKB_KEY_D: {  // duplicate the line (or the selection)
                 if (d.readOnly) return false;
@@ -643,7 +662,7 @@ void updateCursor() {
     switch (g.hoverId) {
         case TextArea: shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT; break;
         case FindField: case ReplaceField: shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT; break;
-        case None: case Gutter: case Scrim: case Scrollbar: break;
+        case None: case Gutter: case Scrim: case Scrollbar: case MenuRow: break;
         default: shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER; break;
     }
     if (shape == g.cursorShape) return;
@@ -674,6 +693,34 @@ void onMotion() {
 }
 void onRelease() { if (g.selecting) { g.selecting = false; doc().breakUndoGroup(); } if (g.dragScroll) { g.dragScroll = false; g.dirty = true; } }
 
+// The right-click menu of the text: what a text editor is used for most.
+void runMenuRow(int row) {
+    if (!menuRowEnabled(row)) return;
+    switch (row) {
+        case MenuUndo: editUndo(); break;
+        case MenuRedo: editRedo(); break;
+        case MenuCut: editCut(); break;
+        case MenuCopy: editCopy(); break;
+        case MenuPaste: editPaste(); break;
+        case MenuDelete: editDelete(); break;
+        case MenuSelectAll: editSelectAll(); break;
+        default: break;
+    }
+    g.caretReset = Clock::now();
+    g.dirty = true;
+}
+void openTextMenu() {
+    t3::Doc& d = doc();
+    const t3::Pos p = posAt(g.px, g.py);
+    if (g.hoverId == TextArea && !(d.hasSelection() && !(p < d.selStart()) && !(d.selEnd() < p))) d.setCursor(p, false);  // (a click outside the selection moves the caret, like other editors)
+    g.focus = 0;
+    g.menuOpen = true;
+    g.menuX = g.px;
+    g.menuY = g.py;
+    g.dirty = true;
+    setHover();
+}
+
 void onClick(uint32_t button) {
     setHover();
     if (g.dialog != Dlg::None) {
@@ -682,6 +729,15 @@ void onClick(uint32_t button) {
         else if (g.hoverId == Scrim && g.hoverArg == 0) dialogAnswer(DlgCancel);
         return;
     }
+    if (g.menuOpen) {  // a click while the menu is open picks a row, or only closes it
+        const int row = g.hoverId == MenuRow ? g.hoverArg : -1;
+        g.menuOpen = false;
+        g.dirty = true;
+        if (button == 0x110 && row >= 0) runMenuRow(row);
+        setHover();
+        return;
+    }
+    if (button == 0x111 && (g.hoverId == TextArea || g.hoverId == Gutter)) { openTextMenu(); return; }
     if (button != 0x110) return;
     if (g.hoverId != FindField && g.hoverId != ReplaceField && g.focus != 0 && !(g.hoverId == Scrim && g.hoverArg == 2)) { g.focus = 0; g.dirty = true; }
     t3::Doc& d = doc();
