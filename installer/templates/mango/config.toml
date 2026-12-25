@@ -21,15 +21,13 @@ scroller_prefer_overspread = 1
 edge_scroller_pointer_focus = 1
 scroller_default_proportion_single = 2.0
 scroller_proportion_preset = [0.5, 0.8, 1.0]
-border_radius = 6
-gap_inner_horizontal = 8
-gap_inner_vertical = 8
-gap_outer_horizontal = 8
-gap_outer_vertical = 8
+border_radius = 18
+gap_inner_horizontal = 5
+gap_inner_vertical = 5
+gap_outer_horizontal = 5
+gap_outer_vertical = 5
 border_px = 1
 root_color = 0x1e1e2eff
-border_color = 0x45475aff
-focus_color = 0xb4befeff
 maximized_screen_color = 0x94e2d5ff
 urgent_color = 0xf38ba8ff
 scratchpad_color = 0x45475acc
@@ -53,13 +51,13 @@ animation_curve_open = [0.16, 1.0, 0.3, 1.0]
 animation_curve_move = [0.22, 1.0, 0.36, 1.0]
 animation_curve_tag = [0.16, 1.0, 0.3, 1.0]
 animation_curve_close = [0.7, 0.0, 0.84, 0.0]
-blur = 0
-blur_layer = 0
-blur_optimized = 0
-blur_params_num_passes = 0
-blur_params_radius = 0
-shadows = 1
-layer_shadows = 1
+blur = 1
+blur_layer = 1
+blur_optimized = 1
+blur_params_num_passes = 3
+blur_params_radius = 6
+shadows = 0
+layer_shadows = 0
 exec_once = [
   # "/usr/libexec/polkit-gnome-authentication-agent-1 || /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 || lxpolkit"
 ]
@@ -228,6 +226,19 @@ apps = "@HOME@/.config/end4pC/build/end4pC"
 [mousebind.default]
 "SUPER+btn_left" = "moveresize,curmove"
 "SUPER+btn_right" = "moveresize,curresize"
+
+# Blur behind the bar only. Mango blurs the whole rectangle of a layer surface (no ignore_alpha like Hyprland), so the cards and popups, which
+# have transparent room around them, would get a square halo.
+[[rule.layer_rule]]
+layer_name = "^end4pC-(wallpaper|widget-.*|corner|frame|rounding|capture|osd|media|desk-viz|catcher|control|selector|launcher|notifications|notif-panel|clock|dock|power|overview|shadow-bar|.*shadow.*)$"
+no_blur = 1
+
+# The shell's own windows draw their own rounded corners: no square outline around them, no shadow.
+[[rule.window_rule]]
+app_id = "^end4pC-"
+no_border = 1
+no_shadow = 1
+no_blur = 1
 
 [[rule.window_rule]]
 is_floating = 1

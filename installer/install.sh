@@ -578,6 +578,13 @@ install_sway() {
 # already have (config.conf, or config.toml when there is no .conf) is kept: only a source line for ~/.config/mango/end4pC.conf,
 # which starts the shell, is added (and the config is backed up first). A .toml that already has a `source` key is left alone:
 # the line to add by hand is printed.
+# The start of the shell and the border colours (same as Hyprland; matugen rewrites end4pC-colors.conf from the wallpaper).
+write_mango_snippet() {
+    local snippet="$1" dir="${1%/*}"
+    printf 'exec_once=%s run\nsource_optional=%s/end4pC-colors.conf\n' "$PROJECT/build/end4pC" "$dir" > "$snippet"
+    [ -e "$dir/end4pC-colors.conf" ] || { [ -f "$HERE/templates/mango/end4pC-colors.conf" ] && cp -a "$HERE/templates/mango/end4pC-colors.conf" "$dir/end4pC-colors.conf"; }
+    return 0
+}
 install_mango() {
     local dir="$CONFIG/mango" tpl="$HERE/templates/mango/config.toml" tpl_name="config.toml" snippet="$CONFIG/mango/end4pC.conf" conf=""
     if [ ! -f "$tpl" ]; then tpl="$HERE/templates/mango/config.conf"; tpl_name="config.conf"; fi
@@ -589,7 +596,7 @@ install_mango() {
         echo "    mango : no config: the template of this package goes to ~/.config/mango/$tpl_name"
         run cp -a "$tpl" "$dir/$tpl_name"
         [ "$DRY" = 1 ] || subst_home "$dir/$tpl_name"
-        if [ "$tpl_name" = config.toml ] && [ "$DRY" != 1 ]; then printf 'exec_once=%s run\n' "$PROJECT/build/end4pC" > "$snippet"; fi
+        if [ "$tpl_name" = config.toml ] && [ "$DRY" != 1 ]; then write_mango_snippet "$snippet"; fi
     elif grep -qE 'end4pC\.conf|/end4pC run|/build/end4pC' "$conf" 2>/dev/null; then
         ok "mango : $conf already starts the shell"
     else
@@ -601,13 +608,13 @@ install_mango() {
             run mkdir -p "$dir"
             run cp -a "$tpl" "$dir/$tpl_name"
             [ "$DRY" = 1 ] || subst_home "$dir/$tpl_name"
-            if [ "$tpl_name" = config.toml ] && [ "$DRY" != 1 ]; then printf 'exec_once=%s run\n' "$PROJECT/build/end4pC" > "$snippet"; fi
+            if [ "$tpl_name" = config.toml ] && [ "$DRY" != 1 ]; then write_mango_snippet "$snippet"; fi
         else
             echo "    mango : your config is kept; only the start of the shell is added"
             if [ "$DRY" = 1 ]; then
                 info "[dry-run] write $snippet and source it from $conf"
             else
-                printf 'exec_once=%s run\n' "$PROJECT/build/end4pC" > "$snippet"
+                write_mango_snippet "$snippet"
                 run mkdir -p "$BACKUP/mango"
                 run cp -a "$conf" "$BACKUP/mango/${conf##*/}"
                 case "$conf" in

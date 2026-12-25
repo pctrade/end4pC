@@ -664,19 +664,25 @@ void applyFrame(Bar& bar) {
     for (auto& st : bar.rounds) destroyStrip(st);
     for (auto& st : bar.corners) destroyStrip(st);
 
-    for (int i = 0; i < 4 && f > 0; i++) {
-        Strip& st = bar.strips[i];
-        st.bar = &bar;
-        st.surface = wl_compositor_create_surface(app.compositor);
-        app.layerGen++;
-        st.layer = zwlr_layer_shell_v1_get_layer_surface(
-            app.layerShell, st.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-frame");
-        zwlr_layer_surface_v1_add_listener(st.layer, &kStripListener, &st);
-        zwlr_layer_surface_v1_set_anchor(st.layer, edges[i].anchor);
-        zwlr_layer_surface_v1_set_size(st.layer, edges[i].horizontal ? 0 : f, edges[i].horizontal ? f : 0);
-        zwlr_layer_surface_v1_set_exclusive_zone(st.layer, f);
-        wl_surface_commit(st.surface);
-    }
+    // The strips take the outermost zones when they are created before the bar. MangoWC stacks the zones of one edge the other way round
+    // (the newest one is outermost), so there they come after the bar: the bar then sits inside the frame, as on the other compositors.
+    auto makeStrips = [&] {
+        for (int i = 0; i < 4 && f > 0; i++) {
+            Strip& st = bar.strips[i];
+            st.bar = &bar;
+            st.surface = wl_compositor_create_surface(app.compositor);
+            app.layerGen++;
+            st.layer = zwlr_layer_shell_v1_get_layer_surface(
+                app.layerShell, st.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-frame");
+            zwlr_layer_surface_v1_add_listener(st.layer, &kStripListener, &st);
+            zwlr_layer_surface_v1_set_anchor(st.layer, edges[i].anchor);
+            zwlr_layer_surface_v1_set_size(st.layer, edges[i].horizontal ? 0 : f, edges[i].horizontal ? f : 0);
+            zwlr_layer_surface_v1_set_exclusive_zone(st.layer, f);
+            wl_surface_commit(st.surface);
+        }
+    };
+    const bool stripsAfterBar = wmKind() == Wm::Mango;
+    if (!stripsAfterBar) makeStrips();
 
     bar.screensApplied = app.cfg.barScreens;
     if (barWanted(app, bar)) {
@@ -742,6 +748,7 @@ void applyFrame(Bar& bar) {
         bar.extra = 0;
         bar.contentY = 0;
     }
+    if (stripsAfterBar) makeStrips();
 
     bar.roundApplied = std::to_string(app.cfg.fakeRounding) + ":" + std::to_string(app.cfg.fakeRoundingSize) + ":" + std::to_string(f);
     if (app.cfg.fakeRounding > 0) {
