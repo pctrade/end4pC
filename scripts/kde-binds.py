@@ -200,6 +200,8 @@ def translate_for_kde(command):
         return f"{shlex_quote(SHELL)} {shlex_quote('screenshot screen')}"
     if "slurp" in command and "tesseract" in command:  # the text of an area (OCR)
         return f"{shlex_quote(SHELL)} {shlex_quote('screenshot ocr')}"
+    if command.strip() == "hyprpicker -a":  # pick a colour: KWin's own picker
+        return f"{shlex_quote(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'colorpick.sh'))} copy"
     if command.strip() == "hyprctl kill":  # click a window to kill it: KWin's Kill Window
         return "qdbus6 org.kde.kglobalaccel /component/kwin invokeShortcut 'Kill Window'"
     return command

@@ -1081,7 +1081,8 @@ void openQrCard(App& app, const std::string& text);  // (14w_qr_card.inc)
 void closeQrCard(App& app);
 void quickAction(App& app, int index, const std::string& connector = {}) {
     if (index == kQaPicker) {
-        runDetached({"hyprpicker", "-a"});
+        const std::string script = assetsDir() + "/../scripts/colorpick.sh";
+        runDetached({script.c_str(), "copy"});
     } else if (index == kQaRecord) {
         if (app.recording) stopRecording(app);
         else openCapture(app, true);
