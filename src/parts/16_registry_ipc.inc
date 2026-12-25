@@ -915,6 +915,7 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
                 A.titleDue = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
         }
     }
+    if (ev.layout && ev.monitorLayout != app.monitorLayout) { app.monitorLayout = ev.monitorLayout; changed = true; }
     if (ev.keyboard && kbdRead(app)) {
         oskSync(app);
         changed = true;
