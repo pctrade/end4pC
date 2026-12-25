@@ -26,6 +26,8 @@ pipewire-devel
 # View3r (the PDF viewer): Poppler metadata and Splash rendering
 poppler-glib-devel
 poppler-devel
+# T3rminal (the terminal): libvterm understands what the programs write to it
+libvterm-devel
 # the video on the lock screen and the software store
 mpv-devel
 libjxl-devel

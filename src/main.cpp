@@ -240,6 +240,7 @@ void printUsage() {
         "  play3r [song or folder]          the music player (opens it, or closes it; with a path it plays it)\n"
         "  fil3s [folder]                   the file manager (a new window, on the folder if given)\n"
         "  t3xt [file]                      the text editor (a new window, with the file open if given)\n"
+        "  t3rminal [command]               the terminal (a new window; runs the command instead of the shell if given)\n"
         "  imag3s [picture]                 the image viewer (a new window, with the picture open if given)\n"
         "  calculat3 [expression]           the calculator (a new window, floating in the middle; starts on the expression if given)\n"
         "  diskmanag3r                      Disk Manag3r (alias: part3d), the disk manager (a new window, floating in the middle; also makes bootable USB drives from an ISO)\n"

@@ -10,3 +10,4 @@ view3r    | View3r         | document viewer (PDF)
 vid3os    | Vid3os         | video player
 softwar3  | Softwar3       | software store (Flatpak, repositories and the AUR)
 diskmanag3r | Disk Manag3r   | disk manager and bootable USB maker
+t3rminal  | T3rminal       | terminal with tabs and split panes

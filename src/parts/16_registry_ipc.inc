@@ -533,6 +533,10 @@ void handleClient(App& app, int listenFd) {
         openT3xt(cmd.size() > 5 ? cmd.substr(5) : "");
         reply = "ok";
     }
+    else if (cmd == "t3rminal" || cmd.rfind("t3rminal ", 0) == 0) {
+        openT3rminal(cmd.size() > 9 ? cmd.substr(9) : "");
+        reply = "ok";
+    }
     else if (cmd == "softwar3" || cmd.rfind("softwar3 ", 0) == 0) {
         openSoftwar3();
         reply = "ok";

@@ -61,6 +61,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `play3r [song or folder]` | The music player: opens it (closes it when open); with a path it plays it |
 | `fil3s [folder]` | The file manager: a new window, on that folder if given |
 | `t3xt [file]` | The text editor: a new window, with that file open if given |
+| `t3rminal [command]` | The terminal: a new window; runs the command instead of the shell if given |
 | `imag3s [picture]` | The image viewer: a new window, with that picture open if given |
 | `calculat3 [expression]` | The calculator: a new window, floating in the middle, starting on that expression if given |
 | `diskmanag3r` | The disk manager (alias `part3d`): a new window, floating in the middle; it also makes bootable USB drives from an ISO |

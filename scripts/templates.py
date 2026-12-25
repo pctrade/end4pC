@@ -206,6 +206,7 @@ def apply_kitty(p, dark, theme=""):
     with open(KITTY_THEME, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     write_sequences(term)
+    apply_nvim()
     # kitty has to read the file: add the include line when kitty.conf does not have it yet (nothing else in it is touched)
     os.makedirs(os.path.dirname(KITTY_CONF), exist_ok=True)
     text = ""
@@ -230,6 +231,28 @@ def apply_kitty(p, dark, theme=""):
                 os.kill(int(pid), signal.SIGUSR1)
             except (OSError, ValueError):
                 pass
+
+
+NVIM_INIT = os.environ.get("END4PC_NVIM_INIT") or CONFIG + "/nvim/init.lua"
+
+
+def apply_nvim():
+    """Neovim paints its own background with its default colours, a dark box inside the terminal. With the cterm colours it uses the ones of
+    the terminal instead, so it follows the theme. Written only when there is no Neovim config yet (or it is ours): a config of the user is never touched."""
+    nvim_dir = os.path.dirname(NVIM_INIT)
+    existing = [n for n in ("init.lua", "init.vim") if os.path.exists(os.path.join(nvim_dir, n))]
+    if existing:
+        try:
+            with open(NVIM_INIT, encoding="utf-8") as f:
+                ours = MARK in f.read()
+        except OSError:
+            ours = False
+        if not ours:
+            return
+    os.makedirs(nvim_dir, exist_ok=True)
+    with open(NVIM_INIT, "w", encoding="utf-8") as f:
+        f.write("-- %s: Neovim with the colours of the terminal (the shell's theme). Delete this line and edit freely to make it yours.\n"
+                "vim.o.termguicolors = false\nvim.cmd.colorscheme(\"default\")\n" % MARK)
 
 
 def shutil_which(name):

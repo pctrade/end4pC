@@ -9,6 +9,7 @@
 | [Play3r](play3r.md) | The music player: lyrics, playlists, MPRIS |
 | [Fil3s](fil3s.md) | The file manager: places, thumbnails, conversions, archives, trash |
 | [T3xt](t3xt.md) | The text editor: tabs, sidebar, find and replace, syntax highlighting |
+| [T3rminal](t3rminal.md) | The terminal: tabs in a rail, split panes, the colours of the shell |
 | [Calculat3](calculat3.md) | The calculator: basic, scientific, programming and unit modes, history, variables and functions |
 | [Disk Manag3r](part3d.md) | The disk manager: disks, partitions and bootable USB drives from an ISO |
 | [View3r](view3r.md) | The PDF viewer: search, links, outline, thumbnails, text selection |

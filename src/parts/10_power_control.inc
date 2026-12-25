@@ -790,6 +790,7 @@ void toggleTasks();
 void togglePlay3r(const std::string& argument);
 void openFil3s(const std::string& argument);
 void openT3xt(const std::string& argument);
+void openT3rminal(const std::string& argument);
 void openImag3s(const std::string& argument);
 void openCalculat3(const std::string& argument);
 void openView3r(const std::string& argument);

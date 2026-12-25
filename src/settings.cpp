@@ -2772,7 +2772,7 @@ void rebuildRuleRows() {
                 char exe[4096];
                 const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
                 const std::string dir = n > 0 ? std::string(exe, static_cast<size_t>(n)).substr(0, std::string(exe, static_cast<size_t>(n)).rfind('/') + 1) : "";
-                for (const char* name : {"settings", "tools", "play3r", "fil3s", "t3xt", "imag3s", "calculat3", "view3r", "part3d", "vid3os", "softwar3"}) {
+                for (const char* name : {"settings", "tools", "play3r", "fil3s", "t3xt", "t3rminal", "imag3s", "calculat3", "view3r", "part3d", "vid3os", "softwar3"}) {
                     const std::string cls = std::string("end4pC-") + name;
                     // Keep the Disk Manag3r window class for existing compositor rules.
                     const std::string binary = cls == "end4pC-part3d" ? "end4pC-diskmanag3r" : cls;

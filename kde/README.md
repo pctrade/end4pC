@@ -58,7 +58,7 @@ by `disable`: change it in System Settings → Screen Locking.
   running apps in the dock come from KWin through `scripts/kwin-watch.py` / `kwin-watch.js` (the shell starts and stops them).
 - **Dock and dock to panel:** a click on the icon of the app that is in front minimizes it (when it has a single window); a click on a
   minimized or background app brings it forward.
-- **The shell's own apps** (Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Vid3os, Softwar3, Disk Manag3r, Settings, Tools) get **minimize and
+- **The shell's own apps** (Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Vid3os, Softwar3, Disk Manag3r, T3rminal, Settings, Tools) get **minimize and
   maximize buttons** next to their close button (KDE only: elsewhere the compositor handles windows). They have rounded corners while floating and
   square ones while maximized or fullscreen (KWin does not round windows).
 - **Screenshots:** the area selector opens over a `spectacle` picture. **Recording:** `gpu-screen-recorder` (screen or area, with the

@@ -254,7 +254,7 @@ title = "^(pkg installer)$"
 
 [[rule.window_rule]]
 is_floating = 1
-title = "^(Settings|Fil3s|Softwar3|T3xt|Calculat3|Part3d|View3r|Vid3os)$"
+title = "^(Settings|Fil3s|Softwar3|T3xt|T3rminal|Calculat3|Part3d|View3r|Vid3os)$"
 
 [[rule.window_rule]]
 is_floating = 1

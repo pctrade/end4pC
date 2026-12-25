@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=T3rminal
+GenericName=Terminal
+Comment=A terminal with tabs and split panes in the colours of the shell
+# @DIR@ is the folder of the shell (~/.config/end4pC); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
+Exec=@DIR@/build/end4pC-t3rminal
+Icon=@DIR@/assets/t3rminal.svg
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=end4pC-t3rminal
+Keywords=terminal;shell;console;command;prompt;

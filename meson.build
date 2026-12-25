@@ -200,6 +200,19 @@ if 't3xt' in apps
   test('editor', executable('editor-test', 'tests/editor/test_editor.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
+if 't3rminal' in apps
+  # T3rminal: the terminal (src/term/). The session (a shell on a pty, understood by libvterm) is tested alone.
+  vterm = dependency('vterm', required: false)
+  if vterm.found()
+    executable('end4pC-t3rminal', 'src/term/terminal.cpp', generated,
+      dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, vterm],
+      install: false)
+    test('term', executable('term-test', 'tests/term/test_term.cpp', dependencies: [vterm], cpp_args: ['-O1'], install: false), timeout: 30)
+  else
+    warning('libvterm not found: T3rminal is left out of the build')
+  endif
+endif
+
 if 'imag3s' in apps
   # Imag3s: the image viewer with annotations (src/images/). The model of the edits (marks, undo, turn and mirror) is tested alone.
   executable('end4pC-imag3s', 'src/images/images.cpp', generated,

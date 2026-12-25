@@ -82,6 +82,28 @@ void loadColors() {
     g_colorsStamp = mtimeOf(colorsPath());
 }
 
+// Colours turned round the hue circle (the code of T3xt and the ANSI colours of T3rminal are made from the primary colour of the shell).
+struct Hsl { double h, s, l; };
+Hsl toHsl(const Color& c) {
+    const double mx = std::max({c.r, c.g, c.b}), mn = std::min({c.r, c.g, c.b}), l = (mx + mn) / 2, d = mx - mn;
+    double h = 0, s = 0;
+    if (d > 1e-9) {
+        s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+        if (mx == c.r) h = std::fmod((c.g - c.b) / d + 6, 6);
+        else if (mx == c.g) h = (c.b - c.r) / d + 2;
+        else h = (c.r - c.g) / d + 4;
+        h *= 60;
+    }
+    return {h, s, l};
+}
+Color fromHsl(double h, double s, double l) {
+    h = std::fmod(std::fmod(h, 360) + 360, 360);
+    const double c = (1 - std::fabs(2 * l - 1)) * s, x = c * (1 - std::fabs(std::fmod(h / 60, 2) - 1)), m = l - c / 2;
+    double r = 0, g_ = 0, b = 0;
+    if (h < 60) { r = c; g_ = x; } else if (h < 120) { r = x; g_ = c; } else if (h < 180) { g_ = c; b = x; }
+    else if (h < 240) { g_ = x; b = c; } else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+    return {r + m, g_ + m, b + m};
+}
 void rrect(cairo_t* cr, double x, double y, double w, double h, double r) {
     r = std::min(r, std::min(w, h) / 2);
     cairo_new_sub_path(cr);

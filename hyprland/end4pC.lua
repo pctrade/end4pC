@@ -174,6 +174,15 @@ hl.window_rule({
     decorate    = false,
 })
 
+-- T3rminal (end4pC-t3rminal): it tiles or floats as any terminal. Its background can be translucent (Settings > Appearance > Background
+-- opacity), and Hyprland blurs a window in the shape of its rounding: the compositor rounds it to the radius the app is drawn with (36), so
+-- the blur does not show square at the corners. The blur itself stays on (no no_blur here); the border and shadow are left as they are.
+hl.window_rule({
+    name  = "end4pC-t3rminal",
+    match = { class = "^end4pC-t3rminal$" },
+    rounding = 36,
+})
+
 -- scrcpy (the phone mirror that Tools > Phone starts): the window is always floating and centred, so it keeps the shape of the phone's screen
 -- instead of being tiled.
 hl.window_rule({

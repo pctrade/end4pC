@@ -69,6 +69,8 @@ yt-dlp
 pipewire
 # View3r (the PDF viewer): poppler reads and draws the pages
 poppler-glib
+# T3rminal (the terminal): libvterm understands what the programs write to it
+libvterm
 pipewire-pulse
 pipewire-alsa
 wireplumber

@@ -1389,6 +1389,16 @@ void openT3xt(const std::string& argument) {
     else runDetached({path.c_str(), argument.c_str()});
 }
 
+// The terminal (end4pC-t3rminal): every call opens a window (a command given is what it runs instead of the shell).
+void openT3rminal(const std::string& argument) {
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    std::string path = n > 0 ? std::string(exe, n) : "";
+    path = path.substr(0, path.rfind('/') + 1) + "end4pC-t3rminal";
+    if (argument.empty()) runDetached({path.c_str()});
+    else runDetached({path.c_str(), "-e", "sh", "-c", argument.c_str()});
+}
+
 // The image viewer (end4pC-imag3s): every call opens a window (on the picture given, if any).
 void openImag3s(const std::string& argument) {
     char exe[4096];
