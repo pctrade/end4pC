@@ -13,7 +13,7 @@ No Qt, no QML, no GTK widgets: just `cairo` + `pango` in one small process.
 ![KDE Plasma](https://img.shields.io/badge/KDE%20Plasma-supported-3daee9?style=flat-square)
 ![C++](https://img.shields.io/badge/C%2B%2B-meson%20%2B%20ninja-f7768e?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-bb9af7?style=flat-square)
-![Status](https://img.shields.io/badge/status-pre--alpha3-e0af68?style=flat-square)
+![Status](https://img.shields.io/badge/status-alpha-e0af68?style=flat-square)
 
 [Install](docs/install.md) · [Features](docs/features.md) · [CLI reference](docs/commands.md) · [Keybinds](docs/keybinds.md) · [Configuration](docs/configuration.md) · [Languages](docs/languages.md) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -40,7 +40,7 @@ A showcase of the shell by [Geminiafk](https://github.com/Geminiafk) (click the 
 It started as a C++ port of my Quickshell config and keeps its Material 3 look.
 
 > [!WARNING]
-> **Pre-alpha.** The project changes quickly and things may break. Tested on Arch Linux with Hyprland 0.57.1 (Lua config); niri, sway (SwayFX) and MangoWC are supported too (on MangoWC through its `mmsg` IPC). Fedora 45 is supported by the installer (packages and build checked in a container; the graphical session is not tested yet), and Void Linux too (`xbps-install`).
+> **Alpha.** The project changes quickly and things may break. Tested on Arch Linux with Hyprland 0.57.1 (Lua config); niri, sway (SwayFX) and MangoWC are supported too (on MangoWC through its `mmsg` IPC). Fedora 45 is supported by the installer (packages and build checked in a container; the graphical session is not tested yet), and Void Linux too (`xbps-install`).
 
 ---
 

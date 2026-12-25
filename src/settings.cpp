@@ -188,7 +188,7 @@ std::string jsonString(const std::string& text, const std::string& key, const st
 }
 constexpr const char* kCollageDefaultTree = R"({"t":"leaf","id":1,"img":""})";
 
-enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, IconStyle, PresetCards, DisplayMap, StyleCards, Rule };
+enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, IconStyle, PresetCards, DisplayMap, StyleCards, Rule, Net };
 std::vector<std::pair<std::string, std::string>> cwpShapeOpts();
 using Opts = std::vector<std::pair<std::string, std::string>>;
 
@@ -634,6 +634,12 @@ std::vector<Page> makePages() {
          {{"top_left", "Top left"}, {"top_center", "Top center"}, {"top_right", "Top right"}, {"bottom_left", "Bottom left"}, {"bottom_center", "Bottom center"}, {"bottom_right", "Bottom right"}, {"widget", "Follow Notifications widget"}}},
         {Toggle, "notificationAppIcons", "App icons", "A notification without a picture shows the icon of the app that sent it, instead of a symbol."},
         {Toggle, "conflictCheck", "Look for conflicting programs", "At the first start of a session, look for other bars, notification daemons or wallpaper programs that fight with end4pC, and offer to close them. You can also run it by hand with: end4pC conflicts", {}},
+        {Net, "net:wifiAbsent", "No Wi-Fi card found", "This computer has no Wi-Fi card, or NetworkManager is not running.", {}, 0, 100, 1, "wi-fi-router-round"},
+        {Toggle, "net:wifi", "Wi-Fi", "Join wireless networks. The list keeps itself up to date."},
+        {Action, "net:scan:wifi", "Look for networks", "Search the air again for networks in range.", {}, 0, 100, 1, "Scan"},
+        {Net, "net:btAbsent", "No Bluetooth adapter found", "This computer has no Bluetooth adapter, or bluetoothctl is missing.", {}, 0, 100, 1, "bluetooth-circle"},
+        {Toggle, "net:bt", "Bluetooth", "Pair and connect headphones, keyboards, mice and phones."},
+        {Action, "net:scan:bt", "Look for devices", "Search for devices that are in pairing mode (15 seconds).", {}, 0, 100, 1, "Scan"},
         {Info, "periphSummary", "Device batteries", "Mouse, keyboard and headset batteries, from upower."},
         {Toggle, "peripheralNotify", "Low battery alerts", "Notify when the battery of a mouse, keyboard or headset runs low, and again when it is critical."},
         {Slider, "peripheralLow", "Low at", "A device is low at this charge. It also shows in the bar.", {}, 5, 50, 5, "%"},
@@ -742,7 +748,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"mangoReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
-        else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
+        else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"net:wifiAbsent", "Network"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
@@ -2399,6 +2405,200 @@ void loadPeripherals() {
     g.val["periphSummary"] = out.empty() ? "No devices" : out;
 }
 
+// ---- Network: the lists scripts/netbt.sh keeps in ~/.cache/end4pC/netbt.txt (the control center reads the same file) ----------------------------
+struct NetAp { bool active = false, secure = false, known = false; int signal = 0; std::string ssid; };
+struct NetDev { std::string mac, state, icon, label; int battery = -1; };
+struct NetState {
+    std::string wifi = "absent", bt = "absent", ip;
+    std::vector<NetAp> aps;
+    std::vector<NetDev> devs;
+    bool wifiScan = false, btScan = false;
+    std::string action, target, status;  // the last thing asked of the script (status: busy, ok, secrets, fail)
+};
+NetState g_net;
+std::string g_netAsk;  // the network that waits for its password
+std::set<pid_t> g_netPids;
+Clock::time_point g_netPollAt;
+std::string g_netSeen;  // what the rows were built from
+
+std::string netScript() { return scriptPath("netbt.sh"); }
+void netRun(const std::vector<std::string>& args) {
+    std::vector<std::string> argv = {"bash", netScript()};
+    argv.insert(argv.end(), args.begin(), args.end());
+    const pid_t pid = spawn(argv);
+    if (pid > 0) g_netPids.insert(pid);
+}
+const char* netApIcon(const NetAp& a) { return a.active ? "wi-fi-router-minimalistic" : a.signal >= 50 ? "wi-fi-router" : "wi-fi-router-round"; }
+const char* netDeviceIcon(const std::string& bluez) {
+    if (bluez.find("headset") != std::string::npos || bluez.find("headphone") != std::string::npos) return "headphones-round";
+    if (bluez.find("speaker") != std::string::npos || bluez.find("audio") != std::string::npos) return "speaker";
+    if (bluez == "phone") return "smartphone";
+    if (bluez == "computer") return "laptop";
+    if (bluez.find("mouse") != std::string::npos) return "mouse";
+    if (bluez.find("keyboard") != std::string::npos) return "keyboard";
+    if (bluez.find("gaming") != std::string::npos) return "gamepad";
+    if (bluez == "watch") return "watch-round";
+    return "bluetooth";
+}
+std::string netBusyText(const std::string& action) {
+    if (action == "bt-disconnect" || action == "wifi-down") return i18n::tr("Disconnecting...");
+    if (action == "bt-pair") return i18n::tr("Pairing...");
+    if (action == "bt-forget") return i18n::tr("Forgetting...");
+    return i18n::tr("Connecting...");
+}
+
+void readNet() {
+    NetState n;
+    for (const std::string& l : linesOf(readFile(cachePath() + "/netbt.txt"))) {
+        const size_t eq = l.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string k = l.substr(0, eq), v = l.substr(eq + 1);
+        if (k == "wifi") n.wifi = v;
+        else if (k == "bt") n.bt = v;
+        else if (k == "wifiIp") n.ip = v;
+        else if (k == "wifiScan") n.wifiScan = v == "1";
+        else if (k == "btScan") n.btScan = v == "1";
+        else if (k == "ap" || k == "dev") {
+            std::vector<std::string> f;
+            std::stringstream ss(v);
+            for (std::string x; std::getline(ss, x, '\t');) f.push_back(x);
+            if (k == "ap" && f.size() >= 5) n.aps.push_back({f[0] == "1", f[2] == "1", f[3] == "1", std::atoi(f[1].c_str()), f[4]});
+            if (k == "dev" && f.size() >= 5) n.devs.push_back({f[0], f[1], f[2], f[4], f[3].empty() ? -1 : std::atoi(f[3].c_str())});
+        }
+    }
+    for (const std::string& l : linesOf(readFile(cachePath() + "/netbt-act.txt"))) {
+        const size_t eq = l.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string k = l.substr(0, eq), v = l.substr(eq + 1);
+        if (k == "action") n.action = v;
+        else if (k == "target") n.target = v;
+        else if (k == "status") n.status = v;
+    }
+    std::stable_sort(n.aps.begin(), n.aps.end(), [](const NetAp& a, const NetAp& b) { return a.active != b.active ? a.active : a.signal > b.signal; });
+    std::stable_sort(n.devs.begin(), n.devs.end(), [](const NetDev& a, const NetDev& b) { return (a.state == "connected") != (b.state == "connected") ? a.state == "connected" : (a.state != "new") && (b.state == "new"); });
+    g_net = std::move(n);
+}
+
+std::string netApDesc(const NetAp& a) {
+    if (g_net.status == "busy" && g_net.target == a.ssid) return netBusyText(g_net.action);
+    if (g_net.status == "fail" && g_net.target == a.ssid && g_net.action == "wifi-connect") return i18n::tr("Could not connect");
+    std::string d = a.active ? std::string(i18n::tr("Connected")) + (g_net.ip.empty() ? std::string() : " · " + g_net.ip) : a.known ? i18n::tr("Saved") : "";
+    const std::string kind = a.secure ? i18n::tr("Secured") : i18n::tr("Open");
+    return d.empty() ? kind : d + " · " + kind;
+}
+std::string netDevDesc(const NetDev& d) {
+    if (g_net.status == "busy" && g_net.target == d.mac) return netBusyText(g_net.action);
+    if (g_net.status == "fail" && g_net.target == d.mac) return i18n::tr("That did not work. For a new device, put it in pairing mode first.");
+    std::string s = d.state == "connected" ? i18n::tr("Connected") : d.state == "paired" ? i18n::tr("Paired") : i18n::tr("Not paired");
+    if (d.battery >= 0) s += " · " + std::to_string(d.battery) + "%";
+    return s;
+}
+
+// The rows of the two lists, put after their "Look for" buttons; the page is rebuilt when the lists change.
+void rebuildNetRows() {
+    for (auto& pg : g.pages) {
+        if (pg.name != "System") continue;
+        std::erase_if(pg.rows, [](const Row& r) { return (r.kind == Net && (r.key.compare(0, 3, "ap:") == 0 || r.key.compare(0, 4, "dev:") == 0)) || r.key == "net:pass"; });
+        auto place = [&](const char* anchor, std::vector<Row> rows) {
+            for (size_t i = 0; i < pg.rows.size(); i++)
+                if (pg.rows[i].key == anchor) { pg.rows.insert(pg.rows.begin() + static_cast<long>(i) + 1, rows.begin(), rows.end()); return; }
+        };
+        std::vector<Row> devs, aps;
+        if (g_net.bt == "on")
+            for (const NetDev& d : g_net.devs) {
+                Row r{Net, "dev:" + d.mac, d.label, netDevDesc(d)};
+                r.unit = netDeviceIcon(d.icon);
+                r.section = "Network";
+                devs.push_back(r);
+            }
+        if (g_net.wifi == "on")
+            for (const NetAp& a : g_net.aps) {
+                Row r{Net, "ap:" + a.ssid, a.ssid, netApDesc(a)};
+                r.unit = netApIcon(a);
+                r.section = "Network";
+                aps.push_back(r);
+                if (a.ssid == g_netAsk) {
+                    Row pw{Text, "net:pass", std::string(i18n::tr("Password for")) + " " + a.ssid, "Type it and press Enter. The network is saved once it works."};
+                    pw.section = "Network";
+                    aps.push_back(pw);
+                }
+            }
+        place("net:scan:bt", devs);
+        place("net:scan:wifi", aps);
+    }
+    g.dirty = true;
+}
+
+void loadNet() {
+    readNet();
+    g.val["net:wifi"] = g_net.wifi == "on" ? "1" : "0";
+    g.val["net:bt"] = g_net.bt == "on" ? "1" : "0";
+    g.val["net:wifiAbsent"] = "Not found";
+    g.val["net:btAbsent"] = "Not found";
+    const std::string seen = readFile(cachePath() + "/netbt.txt") + readFile(cachePath() + "/netbt-act.txt") + "|" + g_netAsk;
+    if (seen != g_netSeen) { g_netSeen = seen; rebuildNetRows(); }
+}
+
+// Asks for the lists now and then while the page is open (the script keeps its answer in the file above).
+bool netPoll(bool pageOpen) {
+    const auto now = Clock::now();
+    const bool busy = g_net.status == "busy" || g_net.wifiScan || g_net.btScan;
+    if (pageOpen && now - g_netPollAt > std::chrono::seconds(busy ? 1 : 5)) { g_netPollAt = now; netRun({"list"}); }
+    const std::string seen = readFile(cachePath() + "/netbt.txt") + readFile(cachePath() + "/netbt-act.txt") + "|" + g_netAsk;
+    if (seen == g_netSeen) return false;
+    loadNet();
+    return true;
+}
+
+void netPassword(const std::string& ssid, const std::string& password) {
+    if (ssid.empty() || password.empty()) return;
+    const std::string file = cachePath() + "/wifi-psk";
+    const int fd = open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return;
+    const ssize_t written = write(fd, password.data(), password.size());
+    close(fd);
+    if (written != static_cast<ssize_t>(password.size())) return;
+    g_netAsk.clear();
+    netRun({"wifi-password", ssid});
+}
+
+void netClick(const std::string& key, int opt) {
+    if (key.compare(0, 3, "ap:") == 0) {
+        const std::string ssid = key.substr(3);
+        for (const NetAp& a : g_net.aps) {
+            if (a.ssid != ssid) continue;
+            if (opt == 1) {  // (forget)
+                if (a.known) { const pid_t pid = spawn({"nmcli", "connection", "delete", "id", ssid}); if (pid > 0) g_netPids.insert(pid); }
+                return;
+            }
+            if (a.active) netRun({"wifi-down", ssid});
+            else if (a.secure && !a.known) { g_netAsk = ssid; g.val["net:pass"].clear(); }
+            else netRun({"wifi-connect", ssid});
+        }
+    } else if (key.compare(0, 4, "dev:") == 0) {
+        const std::string mac = key.substr(4);
+        for (const NetDev& d : g_net.devs) {
+            if (d.mac != mac) continue;
+            if (opt == 1) netRun({"bt-forget", mac});
+            else netRun({d.state == "connected" ? "bt-disconnect" : d.state == "paired" ? "bt-connect" : "bt-pair", mac});
+        }
+    }
+    loadNet();
+    if (!g_netAsk.empty()) {  // the password field takes the keyboard at once
+        const auto& rows = g.pages[g.page].rows;
+        for (size_t i = 0; i < rows.size(); i++)
+            if (rows[i].key == "net:pass") { g.focusRow = static_cast<int>(i); g.edit.clear(); g.caret = g.anchor = 0; g.caretReset = Clock::now(); }
+    }
+    g.dirty = true;
+}
+
+void netPower(const std::string& which, bool on) {
+    const pid_t pid = spawn({"bash", scriptPath("cc.sh"), "power", which, on ? "on" : "off"});
+    if (pid > 0) g_netPids.insert(pid);
+    g.val[which == "wifi" ? "net:wifi" : "net:bt"] = on ? "1" : "0";
+    g_netPollAt = {};
+}
+
 std::string ago(time_t then) {
     if (then <= 0) return "";
     const long m = std::max(0L, static_cast<long>(time(nullptr) - then) / 60);
@@ -3070,6 +3270,12 @@ bool rowAvailable(const Row& r) {
     if (r.key.compare(0, 6, "cookie") == 0) return g.val["clockStyle"] == "cookie";
     if (r.key == "clockDaily") return g.val["clockStyle"] == "daily";
     if (r.key == "clockPixel") return g.val["clockStyle"] == "pixel";
+    if (r.key == "net:wifiAbsent") return g_net.wifi == "absent";
+    if (r.key == "net:btAbsent") return g_net.bt == "absent";
+    if (r.key == "net:wifi") return g_net.wifi != "absent";
+    if (r.key == "net:bt") return g_net.bt != "absent";
+    if (r.key == "net:scan:wifi") return g_net.wifi == "on";
+    if (r.key == "net:scan:bt") return g_net.bt == "on";
     if (r.key == "sys:power") return g_sysHasPower;
     if (r.key == "sys:greeter") return g_sysHasGreeter;
     if (r.key == "sys:timezone" || r.key == "sys:ntp") return g_sysHasTime;
@@ -3667,7 +3873,7 @@ Layout layoutPage(int pi) {
             chips.push_back({ctrlW - bw, 0, bw, 40});
             ch = 40;
         } else if (r.kind == Text || r.kind == Action) ch = 38;
-        else if (r.kind == Webapp || r.kind == Rule) ch = 34;
+        else if (r.kind == Webapp || r.kind == Rule || r.kind == Net) ch = 34;
         rl.h = std::max(rl.textH, ch) + 30;
         const double cy = y + (rl.h - ch) / 2;
         rl.ctrl = {ctrlX, cy, ctrlW, ch};
@@ -3684,6 +3890,12 @@ Layout layoutPage(int pi) {
 double maxScroll(const Layout& L) { return std::max(0.0, L.contentH - cardH()); }
 
 int valInt(const Row& r) { return g.val.count(r.key) ? std::atoi(g.val[r.key].c_str()) : r.min; }
+// One dot for each character typed.
+std::string maskedText(const std::string& t) {
+    std::string out;
+    for (const unsigned char c : t) if ((c & 0xC0) != 0x80) out += "\xE2\x80\xA2";
+    return out;
+}
 std::string valStr(const Row& r) {
     const std::string v = g.val.count(r.key) ? g.val[r.key] : "";
     if (std::find(hotcorners::keys.begin(), hotcorners::keys.end(), r.key) != hotcorners::keys.end() &&
@@ -4178,7 +4390,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
         const bool disabled = r.key == "wallpaperTransitionMs" && g.val["wallpaperTransition"] == "none";
         const double opacity = disabled ? 0.38 : 1.0;
         const double ty = rl.y + oy + (rl.h - rl.textH) / 2;
-        const double tx0 = (r.kind == Webapp || r.kind == Rule) ? kPadX + 46 : kPadX;
+        const double tx0 = (r.kind == Webapp || r.kind == Rule || r.kind == Net) ? kPadX + 46 : kPadX;
         const double th = text(cr, r.title, tx0, ty, 16, false, onSurface, std::floor((cardW() - 2 * kPadX) * 0.40), opacity);
         text(cr, descOf(r), tx0, ty + th + 3, 12.5, false, variant, std::floor((cardW() - 2 * kPadX) * 0.40), opacity);
 
@@ -4260,6 +4472,41 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 src(cr, hot ? mix(danger ? g.color("error") : primary, chip, 0.22) : chip);
                 cairo_fill(cr);
                 icon(cr, names[opt], b.x + 7, b.y + 7, 20, hot ? (danger ? g.color("error") : primary) : variant);
+            }
+        } else if (r.kind == Net) {
+            const bool isAp = r.key.compare(0, 3, "ap:") == 0;
+            const std::string id = r.key.substr(isAp ? 3 : 4);
+            bool active = false, removable = false, busy = g_net.status == "busy" && g_net.target == id;
+            std::string actionIcon = "link";
+            if (isAp) {
+                for (const NetAp& a : g_net.aps) if (a.ssid == id) { active = a.active; removable = a.known; }
+                actionIcon = active ? "link-broken" : "link";
+            } else {
+                for (const NetDev& d : g_net.devs) if (d.mac == id) { active = d.state == "connected"; removable = d.state != "new"; }
+                actionIcon = active ? "link-broken" : "link";
+            }
+            const double iy = rl.y + oy + (rl.h - 32) / 2;
+            rrect(cr, kPadX, iy, 32, 32, 16);
+            src(cr, active ? primary : chip);
+            cairo_fill(cr);
+            icon(cr, r.unit, kPadX + 6, iy + 6, 20, active ? g.color("on_primary") : variant);
+            const bool listed = r.key.compare(0, 3, "ap:") == 0 || r.key.compare(0, 4, "dev:") == 0;  // (the "not found" rows have no buttons)
+            std::vector<std::pair<int, std::string>> buttons;
+            if (listed) buttons.push_back({0, actionIcon});
+            if (listed && removable) buttons.push_back({1, "trash-bin-minimalistic"});
+            for (size_t o = 0; o < buttons.size(); o++) {
+                const Rect b = {rl.ctrlX + rl.ctrlW - 34 - static_cast<double>(o) * 42.0, rl.ctrl.y + oy, 34, 34};
+                const int opt = buttons[o].first;
+                bool hot = false;
+                if (live && !busy) {
+                    g.hits.push_back({{b.x, rl.ctrl.y, b.w, b.h}, static_cast<int>(i), opt, Net});
+                    hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
+                }
+                const bool danger = opt == 1;
+                rrect(cr, b.x, b.y, b.w, b.h, 17);
+                src(cr, hot ? mix(danger ? g.color("error") : primary, chip, 0.22) : chip, busy ? 0.5 : 1.0);
+                cairo_fill(cr);
+                icon(cr, buttons[o].second, b.x + 7, b.y + 7, 20, hot ? (danger ? g.color("error") : primary) : variant);
             }
         } else if (r.kind == Rule) {
             const double iy = rl.y + oy + (rl.h - 32) / 2;
@@ -4461,22 +4708,24 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             src(cr, chip);
             cairo_fill_preserve(cr);
             if (focus) { src(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); } else cairo_new_path(cr);
-            const std::string shown = focus ? g.edit : valStr(r);
+            const bool secret = r.key == "net:pass";  // (a password shows as dots)
+            auto vis = [&](const std::string& t) { return secret ? maskedText(t) : t; };
+            const std::string shown = vis(focus ? g.edit : valStr(r));
             double tw = 0, h2 = 0;
             measure(shown, 14, false, 0, tw, h2);
             if (!focus && shown.empty()) {  // an empty field shows an example, faded
                 const char* sample = r.key == "scoreOdds" ? "altenar" : r.key == "scoreSite" ? "https://altenar.com" : "";
                 if (*sample) text(cr, std::string(i18n::tr("e.g.")) + " " + sample, f.x + 14, f.y + (f.h - h2) / 2, 14, false, onSurface, 0, 0.4);
             }
-            const double tx = fieldTextX(f.x, f.w, shown, focus ? g.caret : 0);
+            const double tx = fieldTextX(f.x, f.w, shown, focus ? vis(g.edit.substr(0, g.caret)).size() : 0);
             if (focus) { g.fieldTx = tx; g.fieldR = f; }
             cairo_save(cr);
             cairo_rectangle(cr, f.x + 8, f.y, f.w - 16, f.h);
             cairo_clip(cr);
             if (focus && g.caret != g.anchor) {
                 double x0 = 0, x1 = 0, hh = 0;
-                measure(g.edit.substr(0, std::min(g.caret, g.anchor)), 14, false, 0, x0, hh);
-                measure(g.edit.substr(0, std::max(g.caret, g.anchor)), 14, false, 0, x1, hh);
+                measure(vis(g.edit.substr(0, std::min(g.caret, g.anchor))), 14, false, 0, x0, hh);
+                measure(vis(g.edit.substr(0, std::max(g.caret, g.anchor))), 14, false, 0, x1, hh);
                 rrect(cr, tx + x0 - 1, f.y + 7, x1 - x0 + 2, f.h - 14, 5);
                 src(cr, primary, 0.35);
                 cairo_fill(cr);
@@ -4485,7 +4734,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             if (focus) {
                 const bool blink = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - g.caretReset).count() % 1000 < 600;
                 double cw2 = 0, ch2 = 0;
-                measure(g.edit.substr(0, g.caret), 14, false, 0, cw2, ch2);
+                measure(vis(g.edit.substr(0, g.caret)), 14, false, 0, cw2, ch2);
                 if (blink) { src(cr, primary); cairo_rectangle(cr, tx + cw2, f.y + 9, 2, f.h - 18); cairo_fill(cr); }
             }
             cairo_restore(cr);
@@ -5303,7 +5552,10 @@ void commitText() {
     const Row& r = g.pages[g.page].rows[g.focusRow];
     const std::string old = valStr(r);
     g.focusRow = -1;
-    if (r.key == "webappAdd") { createWebapp(g.edit); g.edit.clear(); }
+    if (r.key == "net:pass") {  // (a Wi-Fi password has at least 8 characters: less is a field left half typed)
+        if (g.edit.size() >= 8) { netPassword(g_netAsk, g.edit); g.edit.clear(); g.val["net:pass"].clear(); loadNet(); }
+    }
+    else if (r.key == "webappAdd") { createWebapp(g.edit); g.edit.clear(); }
     else if (r.key == "presetSave") {
         if (!g.edit.empty()) { runCapture(sysCmd("presets.py", "--save " + shq(g.edit))); loadPresets(); }
         g.edit.clear();
@@ -5336,6 +5588,7 @@ void switchPage(int to) {
     if (g.pages[to].name == "Niri") loadNiri();
     if (g.pages[to].name == "Mango") loadMango();
     if (g.pages[to].name == "System" || g.pages[to].name == "General" || g.pages[to].name == "Interface") loadSystem();
+    if (g.pages[to].name == "System") { loadNet(); netRun({"snapshot"}); }
     if (g.pages[to].name == "Appearance") { loadThemes(); loadPresets(); }
     savePage();
     g.scroll = 0;
@@ -5745,7 +5998,8 @@ void click() {
     if (h.row < 0) { if (h.opt == kAboutDotsOpt) runDotsUpdate(); else runSystemUpdate(); return; }
     const Row& r = g.pages[g.page].rows[h.row];
     if (h.kind != Text && g.focusRow >= 0) commitText();
-    if (h.kind == Toggle) sendSet(r.key, valInt(r) ? "0" : "1");
+    if (h.kind == Toggle && (r.key == "net:wifi" || r.key == "net:bt")) netPower(r.key == "net:wifi" ? "wifi" : "bt", !valInt(r));
+    else if (h.kind == Toggle) sendSet(r.key, valInt(r) ? "0" : "1");
     else if (h.kind == Choice && r.key == "lockScreens") {
         const auto& clicked = r.opts[h.opt].first;
         auto selected = splitOn(g.val[r.key], ',');
@@ -5760,6 +6014,8 @@ void click() {
     else if (h.kind == Choice || h.kind == Scheme || h.kind == IconStyle || h.kind == StyleCards) sendSet(r.key, r.opts[h.opt].first);
     else if (h.kind == Slider) { g.dragHit = g.hoverHit; setSliderFrom(g.dragHit, false); }
     else if (h.kind == Action) {
+        if (r.key == "net:scan:wifi") netRun({"scan", "wifi"});
+        else if (r.key == "net:scan:bt") netRun({"scan", "bt"});
         if (r.key == "avatarReset") sendSet("avatarPicture", "");
         if (r.key == "groupLooksReset") sendSet("groupLooks", "-");
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
@@ -5795,6 +6051,8 @@ void click() {
         else if (r.key == "layoutEditor") { g_armed.clear(); clearLayout(); }
         else if (r.key == "oskToggle") ipc("osk toggle");
         else if (r.key == "updCheck") { ipc("updates check"); g.updChecking = true; g.updCheckStart = Clock::now(); }
+    } else if (h.kind == Net) {
+        netClick(r.key, h.opt);
     } else if (h.kind == Rule) {
         const std::string id = r.key.substr(5, r.key.rfind(':') - 5);
         if (h.opt == 0) { g_ruleOpen = g_ruleOpen == id ? "" : id; g_rulesRebuild = true; }
@@ -5816,7 +6074,7 @@ void click() {
         }
         textsel::Field fld(g.edit, g.caret, g.anchor);
         const int n = g.clicks.press(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count(), g.px, g.py);
-        textsel::applyClick(fld, fieldIndexAt(g.edit, g.px - (kMargin + kSideW + kGap) - tx), n, shiftHeld());
+        textsel::applyClick(fld, r.key == "net:pass" ? g.edit.size() : fieldIndexAt(g.edit, g.px - (kMargin + kSideW + kGap) - tx), n, shiftHeld());
         g.dragInfo = textsel::beginDrag(fld, n);
         g.selDrag = true;
         g.caretReset = Clock::now();
@@ -6159,6 +6417,8 @@ int main() {
     loadWebapps();
     const std::string openingPage = g.pages[g.page].name;
     if (openingPage == "System" || openingPage == "General" || openingPage == "Interface") loadSystem();
+    loadNet();
+    if (openingPage == "System") netRun({"snapshot"});
     bool firstFrame = true;
     Clock::time_point frameStart{};
 
@@ -6274,6 +6534,7 @@ int main() {
         if (mtimeOf(updatesPath()) != g.updStamp) { loadUpdates(); g.dirty = true; }
         if (g.pages[g.page].name == "Niri" && niriPoll()) g.dirty = true;
         if (g.pages[g.page].name == "Mango" && mangoPoll()) g.dirty = true;
+        if (netPoll(g.pages[g.page].name == "System")) g.dirty = true;
         {
             std::string accent = g.val.count("accent") ? g.val["accent"] : "";
             ensureSchemes(g.val.count("colorMode") ? g.val["colorMode"] : "dark", accent);
@@ -6282,9 +6543,10 @@ int main() {
         }
         { static time_t ps = -1; const time_t m = mtimeOf(cachePath() + "/peripherals.txt"); if (m != ps) { ps = m; loadPeripherals(); g.dirty = true; } }
         if (g.updChecking && now - g.updCheckStart > std::chrono::seconds(120)) { g.updChecking = false; g.dirty = true; }
-        for (int st; !g.webPids.empty();) {
+        for (int st; !g.webPids.empty() || !g_netPids.empty();) {
             const pid_t p = waitpid(-1, &st, WNOHANG);
             if (p <= 0) break;
+            if (g_netPids.erase(p)) { g_netPollAt = {}; loadNet(); g.dirty = true; }
             if (g.webPids.erase(p)) {
                 if (p == g.createPid) g.createPid = 0;
                 loadWebapps();
