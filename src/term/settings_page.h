@@ -149,7 +149,7 @@ void drawSlider(cairo_t* cr, const SRow& row, int rowIndex, double x, double cy,
     const double t = std::clamp((value - row.min) / (row.max - row.min), 0.0, 1.0);
     const Rect track{x, cy - 12, kSliderW, 24};
     g.sliderTracks[rowIndex] = track;
-    const bool hov = hitClipped(track, view, SetSlider, rowIndex) || g.dragSlider == rowIndex;
+    const bool hov = hitClipped(track, view, SetSlider, rowIndex * 1000) || g.dragSlider == rowIndex;
     const double hx = x + t * kSliderW;
     src(cr, color("secondary_container"));
     rrect(cr, hx + 6, cy - 3, std::max(0.0, x + kSliderW - hx - 6), 6, 3);
