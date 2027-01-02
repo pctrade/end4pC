@@ -23,6 +23,7 @@
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/stat.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
@@ -1524,7 +1525,7 @@ int pollTimeoutMs() {
     return timeout;
 }
 
-void tickAll() {
+void tickAll(bool& batteryRequested) {
     const auto now = Clock::now();
     if (!g.animationFrame) stepMenuAnimation(now);
     if (g.switchT < 1 && !g.animationFrame && g.switchStart != Clock::time_point{}) {
@@ -1544,6 +1545,11 @@ void tickAll() {
             if (PowerPage::available(false)) addPage(std::make_unique<PowerPage>(false));
         }
         g.dirty = true;
+    }
+    if (batteryRequested && !powerDiscoveryPending) {
+        batteryRequested = false;
+        for (int i = 0; i < pageCount(); ++i)
+            if (std::string_view(g.pages[i]->name()) == "Battery") { switchTo(i); break; }
     }
     if (g.switchT >= 1) {
         const bool pageChanged = cur().tick();
@@ -1582,14 +1588,40 @@ volatile sig_atomic_t g_term = 0;  // (pkill from the toggle: leave the loop, so
 void onTermSignal(int) { g_term = 1; }
 
 int main(int argc, char** argv) {
-    g.solo = argc > 1 && std::string(argv[1]) == "tasks";
+    g.solo = argc > 1 && std::string_view(argv[1]) == "tasks";
+    bool batteryRequested = g.solo && argc > 2 && std::string_view(argv[2]) == "battery";
+    const std::string navPath = runtimeDir() + "/end4pC-tasks-nav.sock";
+    sockaddr_un navAddr{};
+    navAddr.sun_family = AF_UNIX;
+    const bool canNavigate = g.solo && navPath.size() < sizeof(navAddr.sun_path);
+    if (canNavigate) navPath.copy(navAddr.sun_path, navPath.size());
     if (g.solo) prctl(PR_SET_NAME, "end4pC-tasks");  // (its own process name: the toggle of Tools does not close it)
     {
         const int lock = open((runtimeDir() + (g.solo ? "/end4pC-tasks.lock" : "/end4pC-tools.lock")).c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-        if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) return 0;
+        if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) {
+            if (batteryRequested && canNavigate) {
+                const int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+                if (fd >= 0) {
+                    (void)sendto(fd, "b", 1, 0, reinterpret_cast<const sockaddr*>(&navAddr), sizeof(navAddr));
+                    close(fd);
+                }
+            }
+            return 0;
+        }
     }
     applyShellFont(fontFamilyFromConfig(configDir() + "/config.json"), fontWeightFromConfig(configDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(configDir() + "/config.json", "fontWeightTitle", 550));
     if (!connectWayland()) return 1;
+    int navFd = -1;
+    if (canNavigate) {
+        navFd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+        if (navFd >= 0) {
+            unlink(navPath.c_str());
+            if (bind(navFd, reinterpret_cast<const sockaddr*>(&navAddr), sizeof(navAddr)) != 0) {
+                close(navFd);
+                navFd = -1;
+            }
+        }
+    }
     cairo_surface_t* dummy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t* dcr = mkcr(dummy);
     g_measure = pango_cairo_create_layout(dcr);
@@ -1606,19 +1638,25 @@ int main(int argc, char** argv) {
     while (g.running && !g_term) {
         while (wl_display_prepare_read(g.display) != 0) wl_display_dispatch_pending(g.display);
         wl_display_flush(g.display);
-        pollfd fds[] = {{wl_display_get_fd(g.display), POLLIN, 0}, {g.sampleEvent, POLLIN, 0}};
-        if (poll(fds, 2, pollTimeoutMs()) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
+        pollfd fds[] = {{wl_display_get_fd(g.display), POLLIN, 0}, {g.sampleEvent, POLLIN, 0}, {navFd, POLLIN, 0}};
+        if (poll(fds, std::size(fds), pollTimeoutMs()) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
         if (fds[0].revents & POLLIN) wl_display_read_events(g.display);
         else wl_display_cancel_read(g.display);
         wl_display_dispatch_pending(g.display);
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
         if (fds[1].revents & POLLIN) { eventfd_t count; eventfd_read(g.sampleEvent, &count); }
-        tickAll();
+        if (fds[2].revents & POLLIN) {
+            char request;
+            while (recv(navFd, &request, 1, 0) == 1)
+                batteryRequested |= request == 'b';
+        }
+        tickAll(batteryRequested);
         if (g.dirty) {
             render();
             syncIme();
         }
     }
+    if (navFd >= 0) { close(navFd); unlink(navPath.c_str()); }
     kbGrab(false);
     teardown();
     g_object_unref(g_measure);

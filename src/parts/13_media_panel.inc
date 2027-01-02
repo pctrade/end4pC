@@ -1338,16 +1338,28 @@ void toggleTools() {
 }
 
 // The Task Manager is the same program as Tools in another mode: a window of its own, with its own process name.
-void toggleTasks() {
+void toggleTasks(bool battery) {
     const int lock = open((runtimeDir() + "/end4pC-tasks.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     const bool running = lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0;
     if (lock >= 0) close(lock);
-    if (running) { runDetached({"pkill", "-x", "end4pC-tasks"}); return; }
+    if (running && !battery) { runDetached({"pkill", "-x", "end4pC-tasks"}); return; }
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
     path = path.substr(0, path.rfind('/') + 1) + "end4pC-tools";
-    runDetached({path.c_str(), "tasks"});
+    if (battery) {
+        runDetached({path.c_str(), "tasks", "battery"});
+        if (running) {
+            std::istringstream windows(wmWindowsPidTsv());
+            for (std::string line; std::getline(windows, line);) {
+                const size_t end = line.find('\t');
+                if (end == std::string::npos) continue;
+                if (line.compare(end + 1, sizeof("end4pC-tasks"), "end4pC-tasks\t") != 0) continue;
+                wmFocusWindow(line.substr(0, end));
+                break;
+            }
+        }
+    } else runDetached({path.c_str(), "tasks"});
 }
 
 // The music player (end4pC-play3r) is a program of its own. No path: it opens, or closes when it is open. With a path (a song or a folder): it plays

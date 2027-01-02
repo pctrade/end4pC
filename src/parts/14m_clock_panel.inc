@@ -1253,8 +1253,7 @@ void clkSetProfile(App& app, const char* profile) {
 void clkBatHero(ClkCtx& X, double x, double y) {
     cairo_t* cr = X.cr;
     const App& app = X.app;
-    const ClockPanel& P = X.P;
-    const double w = kClkW - 2 * kClkPad, h = kClkHeroH;
+    const double w = kClkW - 2 * kClkPad, h = kClkCompactHeroH;
     const int pct = app.batPct;
     const bool low = !app.batPlugged && pct <= app.cfg.batteryLow, full = app.batPlugged && pct >= 100;
     cairo_save(cr);
@@ -1262,16 +1261,19 @@ void clkBatHero(ClkCtx& X, double x, double y) {
     setSource(cr, app.color("primary_container"));
     cairo_fill_preserve(cr);
     cairo_clip(cr);
-    clockCookiePath(cr, 9, x + w - 196, y - 34, 236);
+    constexpr double cookieSize = 236, iconSize = 64;
+    const double cookieX = x + w - 196, cookieY = y - 34;
+    clockCookiePath(cr, 9, cookieX, cookieY, cookieSize);
     setSource(cr, app.color("primary"), 0.2);
     cairo_fill(cr);
     const Color ink = app.color("on_primary_container");
     const char* icon = app.batCharging && !full ? "battery-charge" : pct >= 70 ? "battery-full" : pct >= 35 ? "battery-half" : "battery-low";
-    drawIcon(cr, icon, x + w - 78 - 32, y + 84 - 32, 64, ink, false);
+    const double inset = (cookieSize - iconSize) / 2;
+    clkHeroActionIcon(X, ClkTasks, icon, cookieX + inset, cookieY + inset, iconSize, ink);
     cairo_restore(cr);
     X.text("Battery", 14, true, x + 20, y + 26, ink, 0.92);
-    const int tw = X.literal(std::to_string(pct), 76, false, x + 16, y + 80, ink, 1.0, 0, 0, true);
-    X.literal("%", 30, false, x + 22 + tw, y + 98, ink, 0.85, 0, 0, true);
+    const int tw = X.literal(std::to_string(pct), 64, false, x + 16, y + 80, ink, 1.0, 0, 0, true);
+    X.literal("%", 22, false, x + 22 + tw, y + 94, ink, 0.85, 0, 0, true);
     const char* state = full ? "Full" : app.batCharging ? "Charging" : app.batPlugged ? "Plugged in" : low ? "Low" : "Discharging";
     const std::string chip = i18n::tr(state);
     const int cw = X.textRaw(chip, 13, true);
@@ -1279,13 +1281,6 @@ void clkBatHero(ClkCtx& X, double x, double y) {
     setSource(cr, low ? app.color("error") : ink, low ? 0.3 : 0.14);
     cairo_fill(cr);
     X.literal(chip, 13, true, x + 32, y + 140, ink, 0.95);
-    std::string info;
-    if (P.batHours > 0 && !full) {
-        const long long mins = static_cast<long long>(P.batHours * 60 + 0.5);
-        info = (mins >= 60 ? std::to_string(mins / 60) + " h " + std::to_string(mins % 60) + " min " : std::to_string(mins) + " min ") + i18n::tr(app.batCharging ? "to full" : "left");
-    }
-    if (P.batWatts >= 0) { char b[24]; std::snprintf(b, sizeof b, P.batWatts < 10 ? "%.1f W" : "%.0f W", P.batWatts); info += (info.empty() ? "" : " · ") + std::string(b); }
-    if (!info.empty()) X.literal(info, 13, false, x + 22, y + 172, ink, 0.78);
 }
 
 void clkBatBody(ClkCtx& X, double x, double y, double w, double h) {
@@ -1321,7 +1316,8 @@ void clkBatBody(ClkCtx& X, double x, double y, double w, double h) {
     char watts[16], health[16];
     if (P.batWatts >= 0) std::snprintf(watts, sizeof watts, P.batWatts < 10 ? "%.1f" : "%.0f", P.batWatts); else std::snprintf(watts, sizeof watts, "–");
     if (P.batHealth >= 0) std::snprintf(health, sizeof health, "%.0f", P.batHealth * 100); else std::snprintf(health, sizeof health, "–");
-    clkResTile(X, x, top, tw, th, "Remaining", left, unit);
+    const char* timeLabel = app.batPlugged || app.batCharging ? "Time to full" : "Time left";
+    clkResTile(X, x, top, tw, th, timeLabel, left, unit);
     clkResTile(X, x2, top, tw, th, "Power", watts, P.batWatts >= 0 ? "W" : "");
     clkResTile(X, x, y2, tw, th, "Health", health, P.batHealth >= 0 ? "%" : "");
     clkResTile(X, x2, y2, tw, th, "Cycles", P.batCycles >= 0 ? std::to_string(P.batCycles) : "–", "");
@@ -1397,6 +1393,7 @@ double clkStyleH(const App& app, const ClockPanel& P) {
 double clkWantedH(const App& app, const ClockPanel& P) {
     if (P.kind == 6) return clkStyleH(app, P);
     if (P.kind == 1) return kClkH - kClkHeroH - kClkBodyH + kClkCompactHeroH + kClkWxBodyH;
+    if (P.kind == 4) return kClkH - kClkHeroH + kClkCompactHeroH;
     if (P.kind == 3) return kClkH - kClkHeroH - kClkBodyH + kClkCompactHeroH + kClkResBodyH;
     if (P.kind == 2) {
         if (clkAiKind(app, P) == 1)
@@ -1617,7 +1614,7 @@ void clkPaintCard(ClkCtx& X) {
     else if (P.kind == 5) clkKbdHero(X, kClkPad, kClkPad);
     else if (P.kind == 2) clkAiHero(X, kClkPad, kClkPad, aiKind);
     else clkHero(X, kClkPad, kClkPad, tm);
-    double heroH = P.kind == 1 || P.kind == 3 ? kClkCompactHeroH : kClkHeroH;
+    double heroH = P.kind == 1 || P.kind == 3 || P.kind == 4 ? kClkCompactHeroH : kClkHeroH;
     if (P.kind == 2) heroH = aiKind == 1 ? clkCodexHeroHeight(X.app, X.P) : kClaudeHeroH;
     const double tabsY = kClkPad + heroH + kClkGap, bodyW = kClkW - 2 * kClkPad;
     const bool noTabs = P.kind == 4 || P.kind == 5 || (P.kind == 2 && aiShown(X.app).size() < 2);
@@ -2010,8 +2007,9 @@ void clockPanelClick(App& app) {
     }
     else if (id >= ClkZone && id < ClkZone + kClkMaxResults) clkAddPicked(app, id - ClkZone);
     else if (id == ClkTasks) {
+        const bool battery = P.kind == 4;
         closeClockPanel(app);
-        toggleTasks();
+        toggleTasks(battery);
     }
     else if (id == ClkWxReload) {
         weatherSvcRefreshNow();
