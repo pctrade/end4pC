@@ -1065,8 +1065,8 @@ void clkResHero(ClkCtx& X, double x, double y, int tab) {
         title = i18n::tr("Disk"); number = std::to_string(static_cast<int>(std::lround(std::clamp(pct, 0.0, 1.0) * 100))); unit = "%";
     } else {
         network = true; icon = "wi-fi-router";
-        clkRate(P.netDown, number, unit);
-        title = i18n::tr("Network");
+        clkRate(P.netDown + P.netUp, number, unit);
+        title = i18n::tr("Total traffic");
     }
     cairo_save(cr);
     roundedRect(cr, x, y, w, h, 24);
@@ -1135,14 +1135,10 @@ void clkResCapacity(ClkCtx& X, double x, double y, double w, double h, const cha
     const double textX = x + 16, textW = w - 32, valueY = y + h - 46;
     const Color ink = X.app.color("on_surface"), dim = X.app.color("on_surface_variant");
     clkAiTile(X, x, y, w, h, label);
-    const std::string percent = std::to_string(static_cast<int>(std::lround(used * 100))) + "%";
     const int usedW = X.literal(clkGb(usedGb), 32, false, textX, valueY, ink, 1.0, 0, 0, true);
     X.literal("/ " + clkGb(totalGb) + " GB", 14, false, textX + usedW + 6, valueY + 3, dim, 0.9);
     if (!detail.empty()) X.literal(detail, 13, false, textX, valueY + 3, dim, 0.9, textW, 2);
-    const int percentW = X.textRaw(percent, 12, true);
-    const double meterY = y + h - 17;
-    clkResMeter(X, textX, meterY, textW - percentW - 10, used, accent);
-    X.literal(percent, 12, true, textX + textW - percentW, meterY + 3, dim, 0.95);
+    clkResMeter(X, textX, y + h - 17, textW, used, accent);
 }
 
 void clkResBody(ClkCtx& X, double x, double y, double w, double h, int tab) {
@@ -1198,13 +1194,18 @@ void clkResBody(ClkCtx& X, double x, double y, double w, double h, int tab) {
         clkResTile(X, x, y2, tw, th, "Total", clkGb(app.res.diskTotalGb), "GB");
         clkResBar(X, x2, y2, tw, th, "Occupied", app.res.disk, app.res.disk >= 0.9 ? "error" : "primary", true);
     } else {
-        std::string value, unit;
-        clkRate(P.netDown, value, unit);
-        clkResTile(X, x, y, tw, th, "Download", value, unit);
-        clkRate(P.netUp, value, unit);
-        clkResTile(X, x2, y, tw, th, "Upload", value, unit);
-        clkResBar(X, x, y2, tw, th, "Download", P.netDown / P.netPeak, "primary");
-        clkResBar(X, x2, y2, tw, th, "Upload", P.netUp / P.netPeak, "tertiary");
+        const auto trafficRow = [&](double rowY, const char* label, double rate, const char* accent) {
+            clkAiTile(X, x, rowY, w, th, label);
+            std::string value, unit;
+            clkRate(rate, value, unit);
+            const double valueX = x + 16, valueY = rowY + th - 42;
+            const int valueW = X.literal(value, 32, false, valueX, valueY, app.color("on_surface"),
+                                         1.0, 0, 0, true);
+            X.literal(unit, 15, false, valueX + valueW + 6, valueY + 4, app.color("on_surface_variant"), 0.9);
+            clkResMeter(X, x + 16, rowY + th - 20, w - 32, rate / P.netPeak, accent);
+        };
+        trafficRow(y, "Download", P.netDown, "primary");
+        trafficRow(y2, "Upload", P.netUp, "tertiary");
     }
 }
 
