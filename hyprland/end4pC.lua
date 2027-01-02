@@ -49,7 +49,11 @@ hl.on("layer.closed", function(layer)
         end
     end, { type = "oneshot", timeout = 1 })
 end)
-
+-- Bar popups: closing one must not reveal a hidden special workspace. See hyprland/popups.lua.
+do
+    local ok, err = pcall(dofile, os.getenv("HOME") .. "/.config/end4pC/hyprland/popups.lua")
+    if not ok then print("end4pC popups: " .. tostring(err)) end
+        end
 -- Notification popups (cards at the top right). Same blur as the bar so they follow barOpacity; the surface is much
 -- taller than the cards, so ignore_alpha keeps the blur off the transparent rest.
 hl.layer_rule({match = {namespace = "end4pC-notifications"}, blur = true, xray = false, ignore_alpha = 0.05})
