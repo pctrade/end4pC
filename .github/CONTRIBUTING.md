@@ -10,7 +10,7 @@ Small fixes, translations and docs are welcome. If you're planning a broad chang
 
 ## Build and test
 
-Install the [build dependencies](../docs/install.md) for your distro, then run these commands from your development checkout.
+Install the [build dependencies](https://github.com/pctrade/end4pC/blob/main/docs/install.md) for your distro, then run these commands from your development checkout.
 
 ```sh
 meson setup build
@@ -18,7 +18,7 @@ ninja -C build
 meson test -C build --print-errorlogs
 ```
 
-See the [command reference](../docs/commands.md) for running the shell and its apps. Test the changed behavior on your compositor or desktop session and name it in the PR. For shared UI changes, check both bar orientations when relevant. For installer and updater changes, check an existing install with custom settings or app selections as well as a fresh build.
+See the [command reference](https://github.com/pctrade/end4pC/blob/main/docs/commands.md) for running the shell and its apps. Test the changed behavior on your compositor or desktop session and name it in the PR. For shared UI changes, check both bar orientations when relevant. For installer and updater changes, check an existing install with custom settings or app selections as well as a fresh build.
 
 ## Code and translations
 
