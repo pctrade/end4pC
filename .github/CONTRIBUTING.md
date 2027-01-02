@@ -24,4 +24,4 @@ See the [command reference](../docs/commands.md) for running the shell and its a
 
 Follow the style of the surrounding C++ or shell code and reuse the project's existing controls where possible. Widgets, panels and optional effects should do as little work as possible while hidden or disabled. For performance changes, include how you measured the difference.
 
-Translations live in `assets/i18n/`. See the [language guide](../docs/languages.md) for editing translations and extracting new strings.
+Translations live in `assets/i18n/`. See the [language guide](https://github.com/pctrade/end4pC/blob/main/docs/languages.md) for editing translations and extracting new strings.
